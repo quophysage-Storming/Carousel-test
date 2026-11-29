@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="48" viewBox="0 0 100 48" fill="none">
+<rect x="-0.5" y="0.5" width="99" height="47" rx="23.5" transform="matrix(-1 0 0 1 99 0)" fill="black" fill-opacity="0.3"/>
+<rect x="-0.5" y="0.5" width="99" height="47" rx="23.5" transform="matrix(-1 0 0 1 99 0)" stroke="white"/>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M43.7331 16.2917L37.3957 22.6292C37.0068 23.0181 37.0068 23.6486 37.3957 24.0375L43.7331 30.375C44.122 30.7639 44.7526 30.7639 45.1415 30.375C45.5304 29.9861 45.5304 29.3556 45.1415 28.9667L40.504 24.3292H62V22.3375H40.504L45.1415 17.7C45.5304 17.3111 45.5304 16.6806 45.1415 16.2917C44.7526 15.9028 44.122 15.9028 43.7331 16.2917Z" fill="white"/>
+</svg>

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="329" height="44" viewBox="0 0 329 44" fill="none">
+  <use xlink:href="#stroke0_7525_40052" fill="url(#paint0_linear_7525_40052)"/>
+  <mask id="stroke1_7525_40052" fill="white">
+    <use xlink:href="#stroke0_7525_40052"/>
+  </mask>
+  <path d="M49.709 9.12109H325C327.209 9.12109 329 10.912 329 13.1211V39.1211C329 41.3302 327.209 43.1211 325 43.1211H4C1.79086 43.1211 8.05329e-09 41.3302 0 39.1211V13.1211C0 10.912 1.79086 9.12109 4 9.12109H33.291L41.5 0L49.709 9.12109Z" stroke="#FFC348" mask="url(#stroke1_7525_40052)"/>
+  <defs>
+    <linearGradient id="paint0_linear_7525_40052" x1="80" y1="5.10572" x2="80" y2="43.1953" gradientUnits="userSpaceOnUse">
+      <stop offset="0.09275" stop-color="#FDE196"/>
+      <stop offset="0.55" stop-color="#FEF3CD"/>
+      <stop offset="1" stop-color="#FEDF8F"/>
+    </linearGradient>
+    <path id="stroke0_7525_40052" d="M49.709 9.12109H325C327.209 9.12109 329 10.912 329 13.1211V39.1211C329 41.3302 327.209 43.1211 325 43.1211H4C1.79086 43.1211 8.05329e-09 41.3302 0 39.1211V13.1211C0 10.912 1.79086 9.12109 4 9.12109H33.291L41.5 0L49.709 9.12109Z"/>
+  </defs>
+</svg>
