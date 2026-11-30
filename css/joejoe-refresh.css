@@ -123,3 +123,69 @@ button{touch-action:manipulation}
   html{scroll-behavior:auto}
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
+
+/* Exact-reference responsive refinement: retain the original Nadula-style
+   storefront DOM, promotional assets, product data, icons and page modules.
+   Only sizing, alignment and responsive behaviour are adjusted here. */
+:root{--jj-reference-gutter:clamp(10px,2.8vw,48px)}
+html,body{width:100%;max-width:100%;min-width:320px;overflow-x:hidden}
+#__nuxt,#__layout,.layout-container{width:100%;max-width:100%;min-width:0}
+img,video,svg{max-width:100%}
+.layout-container{overflow-x:clip}
+.layout-header{width:100%;max-width:100%;z-index:60}
+.nav-wrapper{width:100%;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:clamp(7px,1.4vw,22px)}
+.nav-wrapper .cantact,.nav-wrapper .personal{display:flex;align-items:center;gap:clamp(8px,1.4vw,20px);min-width:0}
+.nav-wrapper .center-logo{flex:0 1 auto;object-fit:contain}
+.index-banner,.index-banner-wrapper,.banner-wrap,.index-banner .swiper-container{width:100%;max-width:100%;min-width:0}
+.index-banner .banner-wrap{height:auto;aspect-ratio:2.82/1;max-height:560px}
+.index-banner .banner-wrap img{width:100%;height:100%;object-fit:cover}
+.quick-entry{width:100%;max-width:1500px;margin-inline:auto}
+.quick-entry .swiper-wrapper{align-items:stretch}
+.quick-entry .entry-item{min-width:0}
+.index-section-wrapper{width:100%;max-width:1500px;margin-inline:auto;min-width:0}
+.index-section-wrapper .section-banner,.index-section-wrapper .section-main-wrapper{width:100%;max-width:100%;min-width:0}
+.index-section-wrapper .section-banner img,.index-section-wrapper .section-banner .img-mian{display:block;width:100%;height:auto;object-fit:cover}
+.index-section-wrapper .section-main-wrapper{overflow:visible}
+.index-section-wrapper .product-card-skeleton{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(10px,1.3vw,20px)}
+.index-section-wrapper .product-card-skeleton>*{min-width:0;max-width:100%}
+.index-section-wrapper .product-card-skeleton img{display:block;width:100%;height:auto;object-fit:cover}
+.view-more-button{display:flex;align-items:center;justify-content:center;min-height:44px;margin:24px auto;padding:10px 30px}
+.flash-deal,.real-looks,.index-section-wrapper,.quick-entry{min-width:0;max-width:100%}
+@media(min-width:768px){
+ .layout-header{position:sticky;top:0}
+ .nav-wrapper{min-height:72px;padding-inline:var(--jj-reference-gutter)}
+ .index-banner .banner-wrap{height:clamp(260px,35vw,560px);aspect-ratio:auto}
+ .quick-entry{padding:18px var(--jj-reference-gutter) 24px}
+ .quick-entry .entry-item{flex:0 0 clamp(120px,12vw,172px)}
+ .index-section-wrapper{padding-inline:var(--jj-reference-gutter);margin-block:30px 46px}
+ .index-section-wrapper .product-card-skeleton{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(max-width:767px){
+ .layout-header{position:relative}
+ .nav-wrapper{min-height:54px;padding:6px 10px!important;gap:7px}
+ .center-logo{width:clamp(100px,31vw,132px);max-width:34vw}
+ .nav-wrapper .cantact,.nav-wrapper .personal{gap:8px}
+ .nav-wrapper .cantact>* ,.nav-wrapper .personal>*{flex-shrink:0}
+ .index-banner .banner-wrap{height:auto;aspect-ratio:780/1000;max-height:none}
+ .index-banner .banner-wrap img{height:100%;object-fit:cover}
+ .quick-entry{padding:10px 10px 16px}
+ .quick-entry .entry-item{flex:0 0 25%;min-width:72px}
+ .index-section-wrapper{padding:0 10px;margin:18px auto 28px}
+ .index-section-wrapper .section-banner{border-radius:0;margin-bottom:10px}
+ .index-section-wrapper .product-card-skeleton{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ .index-section-wrapper .product-card-skeleton>*{min-width:0}
+ .index-section-wrapper .product-card-skeleton img{width:100%;height:auto}
+ .view-more-button{width:calc(100% - 20px);margin:16px 10px 24px;min-height:44px}
+ .flash-deal,.real-looks{width:100%;overflow:hidden}
+}
+@media(max-width:380px){
+ .nav-wrapper{padding-inline:7px!important;gap:5px}
+ .center-logo{width:96px}
+ .nav-wrapper .cantact,.nav-wrapper .personal{gap:6px}
+ .index-section-wrapper{padding-inline:8px}
+ .index-section-wrapper .product-card-skeleton{gap:7px}
+}
+@media(prefers-reduced-motion:reduce){
+ html{scroll-behavior:auto}
+ *,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}
+}
