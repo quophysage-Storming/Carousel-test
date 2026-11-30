@@ -1,0 +1,40 @@
+/* Joe & Joe storefront refresh — responsive presentation layer */
+:root{--jj-brand:#1e51f9;--jj-ink:#171717;--jj-muted:#707070;--jj-page:#fff;--jj-soft:#f7f7f8}
+html,body{max-width:100%;overflow-x:hidden}
+body{color:var(--jj-ink);background:var(--jj-page);-webkit-font-smoothing:antialiased}
+img{max-width:100%}
+.layout-container{width:100%;overflow:hidden}
+.layout-header{position:relative;z-index:30;background:#fff}
+.nav-wrapper,.header-title-wrap{max-width:100%;box-sizing:border-box}
+.center-logo{max-width:min(42vw,180px)}
+.index-banner,.index-banner-wrapper,.banner-wrap{width:100%;max-width:100%}
+.index-banner .banner-img{width:100%;height:auto}
+.index-banner .banner-img img{display:block;width:100%;height:auto;object-fit:cover}
+.quick-entry{max-width:1440px;margin-inline:auto;padding-inline:clamp(12px,3vw,42px);box-sizing:border-box}
+.quick-entry .swiper-wrapper{align-items:stretch}
+.index-section-wrapper{width:100%;max-width:1440px;margin-inline:auto;box-sizing:border-box;padding-inline:clamp(12px,3vw,42px)}
+.index-section-wrapper .section-banner{display:block;position:relative;overflow:hidden}
+.index-section-wrapper .section-banner img{display:block;width:100%;height:auto;object-fit:cover}
+.index-section-wrapper .section-main-wrapper{min-width:0;max-width:100%;box-sizing:border-box}
+.view-more-button{min-height:44px;max-width:min(92%,360px);padding:12px 28px;border-radius:3px;border:1px solid var(--jj-ink);background:#fff;color:var(--jj-ink);font-weight:600;letter-spacing:.04em}
+button,a{-webkit-tap-highlight-color:transparent}
+@media(min-width:768px){
+ .layout-header{position:sticky;top:0}
+ .index-banner .banner-img img{max-height:560px;object-fit:cover}
+ .index-section-wrapper{padding-inline:clamp(24px,4vw,64px)}
+}
+@media(max-width:767px){
+ .nav-wrapper{min-height:54px;padding-inline:12px;box-sizing:border-box}
+ .center-logo{max-width:132px}
+ .cantact{gap:10px}
+ .index-banner .banner-img img{min-height:0;object-fit:cover}
+ .quick-entry{padding-inline:10px}
+ .index-section-wrapper{padding-inline:12px}
+ .index-section-wrapper .section-banner{margin-bottom:12px}
+ .index-section-wrapper .section-main-wrapper{width:100%;margin:0;padding:0}
+ .view-more-button{width:calc(100% - 24px);margin:16px 12px 24px}
+}
+@media(max-width:380px){
+ .center-logo{max-width:112px}
+ .nav-wrapper{padding-inline:8px}
+}
