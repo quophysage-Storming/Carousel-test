@@ -42,7 +42,7 @@ export function ThemeBottomSheet({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[2147483010] flex items-end justify-center bg-black/55 backdrop-blur-[2px]"
       onClick={onClose}
       role="dialog"
       aria-modal="true"

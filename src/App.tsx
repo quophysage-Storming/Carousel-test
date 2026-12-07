@@ -3,6 +3,7 @@ import { History, Home, Palette, Search, TrendingUp } from 'lucide-react';
 import { CarouselView } from './components/CarouselView';
 import { CinemaPlayer } from './components/CinemaPlayer';
 import { SearchOverlay } from './components/SearchOverlay';
+import { SocialAdBar } from './components/SocialAdBar';
 import { ThemeBottomSheet } from './components/ThemeBottomSheet';
 import { SEED_MOVIES, type MovieItem } from './data/movies';
 import { applyPaletteToDocument, resolvePalette, type ThemeMode } from './data/themes';
@@ -32,7 +33,6 @@ export function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
   const [activeMovie, setActiveMovie] = useState<MovieItem | null>(null);
-  const [adRefreshTick, setAdRefreshTick] = useState(0);
 
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
     const saved = localStorage.getItem(THEME_MODE_KEY);
@@ -78,16 +78,6 @@ export function App() {
       cancelled = true;
     };
   }, []);
-
-  // Foreground Adsterra banner refresh every 45 seconds when visible and idle
-  useEffect(() => {
-    const interval = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && !searchOpen && !activeMovie) {
-        setAdRefreshTick((n) => n + 1);
-      }
-    }, 45_000);
-    return () => window.clearInterval(interval);
-  }, [searchOpen, activeMovie]);
 
   const handleOpenMovie = useCallback((movie: MovieItem) => {
     setSearchOpen(false);
@@ -173,50 +163,8 @@ export function App() {
           </button>
         </div>
 
-        {/* Isolated Top Ad Banner (contained so third-party script never hijacks page clicks) */}
-        <div className="px-2 sm:px-6 mt-2 shrink-0 relative z-0">
-          <div
-            className="relative h-[90px] w-full rounded-[18px] overflow-hidden border"
-            style={{
-              backgroundColor: 'var(--ff-surface-container)',
-              borderColor: 'color-mix(in srgb, var(--ff-outline) 28%, transparent)',
-              isolation: 'isolate',
-              contain: 'layout paint size',
-            }}
-          >
-            <div className="absolute inset-0 flex items-center justify-between px-4 pointer-events-none">
-              <div className="flex items-center gap-3 min-w-0">
-                <img
-                  src="/ic_launcher.png"
-                  alt=""
-                  className="h-10 w-10 rounded-xl object-cover shrink-0 opacity-90"
-                />
-                <div className="min-w-0">
-                  <p className="font-display text-sm font-semibold truncate">Free flix</p>
-                  <p className="text-xs truncate" style={{ color: 'var(--ff-on-surface-variant)' }}>
-                    Sponsored Banner
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <iframe
-              key={adRefreshTick}
-              src={`/ad-banner.html?r=${adRefreshTick}`}
-              title="Sponsored banner"
-              loading="eager"
-              referrerPolicy="no-referrer-when-downgrade"
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
-              className="relative z-[1] h-full w-full border-0"
-            />
-
-            <span
-              className="absolute top-1.5 right-2 z-[2] px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide bg-black/55 text-white pointer-events-none"
-            >
-              Ad
-            </span>
-          </div>
-        </div>
+        {/* Social Ad Bar */}
+        <SocialAdBar />
 
         {/* Centered 3D VisualEffect Carousel */}
         <main className="flex-1 flex flex-col min-h-0">

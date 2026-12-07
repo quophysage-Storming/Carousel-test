@@ -177,7 +177,7 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
 
   return (
     <div
-      className="fixed inset-0 z-40 flex flex-col h-dvh w-full"
+      className="fixed inset-0 z-[2147483000] flex flex-col h-dvh w-full"
       style={{ backgroundColor: 'var(--ff-bg)', color: 'var(--ff-on-surface)' }}
       role="dialog"
       aria-modal="true"

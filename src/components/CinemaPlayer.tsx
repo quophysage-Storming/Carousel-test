@@ -472,7 +472,7 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
   return (
     <div
       ref={containerRef}
-      className="fixed inset-0 z-50 bg-black text-white select-none overflow-hidden flex items-center justify-center"
+      className="fixed inset-0 z-[2147483020] bg-black text-white select-none overflow-hidden flex items-center justify-center"
       onPointerMove={(e) => {
         // Only reset hide timer on mouse hover when controls are already visible (prevents mobile touch mousemove/click conflict)
         if (e.pointerType === 'mouse' && controlsVisible && isPlaying) {
