@@ -14,7 +14,6 @@ export const FeedView: React.FC = () => {
     if (!container) return;
 
     const containerRect = container.getBoundingClientRect();
-    // Account for the sticky navigation bar height at top of scroll viewport
     const visibleTop = containerRect.top + 60;
     const visibleBottom = containerRect.bottom;
 
@@ -25,17 +24,12 @@ export const FeedView: React.FC = () => {
       const rect = wrapper.getBoundingClientRect();
       const cardHeight = rect.height || 220;
 
-      // Calculate how much of the card is inside the visible scroll viewport
       const overlapTop = Math.max(rect.top, visibleTop);
       const overlapBottom = Math.min(rect.bottom, visibleBottom);
       const visibleHeight = Math.max(0, overlapBottom - overlapTop);
       const visibleRatio = Math.min(1, Math.max(0, visibleHeight / cardHeight));
 
-      // Mirror SwiftUI scrollTransition:
-      // identity (visible inside viewport) -> 1
-      // entering/leaving at edges -> smoothly interpolates toward 0
       const phase = visibleRatio >= 0.88 ? 1 : visibleRatio / 0.88;
-
       const opacity = 0.3 + 0.7 * phase;
       const scale = reduceMotion ? 1 : 0.85 + 0.15 * phase;
       const blur = reduceMotion ? 0 : (1 - phase) * 4;
@@ -71,18 +65,13 @@ export const FeedView: React.FC = () => {
 
   return (
     <div className="relative flex h-full flex-col bg-white dark:bg-black">
-      <div
-        ref={scrollContainerRef}
-        className="no-scrollbar flex-1 overflow-y-auto"
-      >
-        {/* NavigationStack Large Title Header */}
+      <div ref={scrollContainerRef} className="no-scrollbar flex-1 overflow-y-auto">
         <header className="sticky top-0 z-10 border-b border-black/5 bg-white/85 px-4 pt-4 pb-3 backdrop-blur-xl dark:border-white/10 dark:bg-black/80">
           <h1 className="text-[32px] leading-tight font-bold tracking-tight text-zinc-950 dark:text-white">
             Explore
           </h1>
         </header>
 
-        {/* LazyVStack(spacing: 16).padding(.horizontal) */}
         <div className="flex flex-col gap-4 px-4 pt-3 pb-6">
           {DESTINATIONS.map((destination, index) => (
             <div

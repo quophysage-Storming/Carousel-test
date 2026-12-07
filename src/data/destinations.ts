@@ -18,7 +18,6 @@ export interface Destination {
   colors: [string, string];
 }
 
-// Colors match iOS SwiftUI standard semantic system colors (.indigo, .cyan, .pink, etc.)
 export const DESTINATIONS: Destination[] = [
   {
     id: 'lofoten',

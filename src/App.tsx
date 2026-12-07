@@ -11,12 +11,10 @@ export const App: React.FC = () => {
   return (
     <div className="flex h-dvh w-full items-center justify-center bg-[#F2F2F7] sm:p-4 dark:bg-zinc-950">
       <main className="relative flex h-full w-full flex-col overflow-hidden bg-white sm:h-[min(860px,94dvh)] sm:max-w-[430px] sm:rounded-[40px] sm:border sm:border-black/10 sm:shadow-[0_24px_60px_rgba(0,0,0,0.14)] dark:bg-black dark:sm:border-white/10">
-        {/* Active Tab Content */}
         <div className="min-h-0 flex-1 overflow-hidden">
           {activeTab === 'scrollTransition' ? <FeedView /> : <CarouselView />}
         </div>
 
-        {/* SwiftUI TabView Bottom Tab Bar */}
         <nav
           aria-label="Effect Tabs"
           className="grid shrink-0 grid-cols-2 border-t border-black/10 bg-white/85 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/85"

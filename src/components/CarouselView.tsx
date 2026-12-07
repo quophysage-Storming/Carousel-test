@@ -43,8 +43,6 @@ export const CarouselView: React.FC = () => {
         closestId = DESTINATIONS[index].id;
       }
 
-      // SwiftUI progress(_ proxy: GeometryProxy):
-      // min(max((frame.midX - width / 2) / width, -1), 1)
       const rawProgress = (frameMidX - width / 2) / width;
       const progress = reduceMotion ? 0 : Math.min(Math.max(rawProgress, -1), 1);
 
@@ -102,7 +100,6 @@ export const CarouselView: React.FC = () => {
     [reduceMotion]
   );
 
-  // Desktop pointer drag support so mouse users can scrub smoothly
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === 'touch') return;
     const container = scrollContainerRef.current;
@@ -134,7 +131,6 @@ export const CarouselView: React.FC = () => {
     }
   };
 
-  // Allow vertical mouse wheel over carousel to scroll horizontally
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     const container = scrollContainerRef.current;
     if (!container) return;
@@ -145,7 +141,6 @@ export const CarouselView: React.FC = () => {
 
   return (
     <div className="flex h-full flex-col bg-white dark:bg-black">
-      {/* NavigationStack Title + Toolbar Snap Toggle */}
       <header className="flex items-center justify-between border-b border-black/5 bg-white/85 px-4 pt-4 pb-3 backdrop-blur-xl dark:border-white/10 dark:bg-black/80">
         <h1 className="text-[32px] leading-tight font-bold tracking-tight text-zinc-950 dark:text-white">
           Featured
@@ -174,9 +169,7 @@ export const CarouselView: React.FC = () => {
         </label>
       </header>
 
-      {/* VStack(spacing: 24) */}
       <div className="flex flex-1 flex-col justify-center gap-6 overflow-hidden">
-        {/* ScrollView(.horizontal) with centered snap margins */}
         <div
           ref={scrollContainerRef}
           onPointerDown={handlePointerDown}
@@ -203,7 +196,6 @@ export const CarouselView: React.FC = () => {
                 cardWrapperRefs.current[index] = el;
               }}
               style={{
-                // Matches .containerRelativeFrame(.horizontal, count: 5, span: 4, spacing: 16)
                 width: 'calc((100% - 64px) * 0.8 - 3px)',
                 scrollSnapAlign: snaps ? 'center' : 'none',
               }}
