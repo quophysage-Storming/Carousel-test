@@ -1,5 +1,0 @@
-{
-  "name": "ScrollEffects",
-  "description": "Interactive web port of SwiftUI Decoded Episode 001 comparing scrollTransition (Explore feed) and visualEffect (3D Carousel).",
-  "requestFramePermissions": []
-}
