@@ -27,7 +27,7 @@ function SearchResultCard({ movie, onClick }: { movie: MovieItem; onClick: () =>
       style={{ backgroundColor: 'var(--ff-surface-container)' }}
     >
       <div
-        className="relative h-[78px] w-[124px] shrink-0 overflow-hidden rounded-xl"
+        className="relative h-[64px] w-[100px] sm:h-[78px] sm:w-[124px] shrink-0 overflow-hidden rounded-xl"
         style={{ background: `linear-gradient(135deg, ${movie.startColor}, ${movie.endColor})` }}
       >
         {thumbMode !== 'gradient' && (
@@ -183,7 +183,13 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
       aria-modal="true"
       aria-label="Search movies"
     >
-      <div className="mx-auto w-full max-w-[780px] flex flex-col flex-1 min-h-0 px-2 sm:px-4 pt-3 pb-4">
+      <div
+        className="mx-auto w-full max-w-[840px] flex flex-col flex-1 min-h-0 px-2 sm:px-4"
+        style={{
+          paddingTop: 'max(12px, env(safe-area-inset-top))',
+          paddingBottom: 'max(16px, env(safe-area-inset-bottom))',
+        }}
+      >
         <form
           onSubmit={handleSubmit}
           className="flex items-center h-14 px-2 rounded-[28px] border shrink-0 gap-1"

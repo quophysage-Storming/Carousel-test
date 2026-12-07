@@ -489,7 +489,8 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
         <div
           className="relative overflow-hidden bg-black"
           style={{
-            width: 'min(100vw, calc(100dvh * 16 / 9))',
+            width: 'min(100%, calc(100dvh * 16 / 9))',
+            maxHeight: '100%',
             aspectRatio: '16 / 9',
           }}
         >
@@ -599,7 +600,7 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
                 type="button"
                 onClick={() => setActiveMenu((m) => (m === 'captions' ? 'none' : 'captions'))}
                 aria-label="Captions settings"
-                className="h-10 px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                className="h-10 px-2.5 sm:px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0"
                 style={{
                   backgroundColor: captionsOn ? 'var(--ff-primary-container)' : 'rgba(255,255,255,0.16)',
                   color: captionsOn ? 'var(--ff-on-primary-container)' : '#ffffff',
@@ -613,11 +614,13 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
                 type="button"
                 onClick={() => setActiveMenu((m) => (m === 'quality' ? 'none' : 'quality'))}
                 aria-label="Video quality settings"
-                className="h-10 px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                className="h-10 px-2.5 sm:px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0"
                 style={{ backgroundColor: 'rgba(255,255,255,0.16)', color: '#ffffff' }}
               >
                 <Settings className="w-4 h-4" />
-                <span>{QUALITY_OPTIONS.find((q) => q.id === quality)?.label || 'Auto'}</span>
+                <span className="hidden min-[360px]:inline">
+                  {QUALITY_OPTIONS.find((q) => q.id === quality)?.label || 'Auto'}
+                </span>
               </button>
             </div>
           )}

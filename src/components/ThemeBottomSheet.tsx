@@ -135,7 +135,7 @@ export function ThemeBottomSheet({
           <p className="text-[13px] font-medium mb-3" style={{ color: 'var(--ff-on-surface-variant)' }}>
             App Accent Color
           </p>
-          <div className="grid grid-cols-5 gap-y-4 gap-x-2 justify-items-center">
+          <div className="grid grid-cols-3 min-[340px]:grid-cols-5 gap-y-4 gap-x-2 justify-items-center">
             {COLOR_SPECS.map((spec) => {
               const selected = spec.key === colorKey;
               return (

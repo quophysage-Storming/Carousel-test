@@ -110,15 +110,20 @@ export function App() {
 
   return (
     <div
-      className="h-dvh w-full flex flex-col overflow-hidden transition-colors duration-200"
+      className="min-h-dvh w-full flex flex-col overflow-x-hidden transition-colors duration-200"
       style={{
         backgroundColor: 'var(--ff-bg)',
         color: 'var(--ff-on-surface)',
       }}
     >
-      <div className="mx-auto w-full max-w-[1040px] flex flex-col flex-1 min-h-0">
+      <div className="mx-auto w-full max-w-[1160px] flex flex-col flex-1 min-h-0">
         {/* Header */}
-        <header className="flex items-center justify-between px-4 sm:px-6 pt-4 pb-2.5 shrink-0">
+        <header
+          className="flex items-center justify-between px-4 sm:px-6 pt-4 pb-2.5 shrink-0"
+          style={{
+            paddingTop: 'max(16px, env(safe-area-inset-top))',
+          }}
+        >
           <div className="flex items-center gap-2.5">
             <img
               src="/ic_launcher.png"
@@ -179,7 +184,10 @@ export function App() {
         {/* Floating Separated Outlined Shadowless MaterialButtonGroup */}
         <nav
           aria-label="Primary navigation"
-          className="flex items-center justify-center gap-2 pb-5 pt-2 px-4 shrink-0"
+          className="flex items-center justify-center gap-2 pt-2 px-4 shrink-0"
+          style={{
+            paddingBottom: 'max(20px, env(safe-area-inset-bottom))',
+          }}
         >
           {navItems.map((item) => {
             const Icon = item.icon;

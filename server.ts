@@ -5,6 +5,7 @@ import {
   SEED_MOVIES,
   isShortOrClip,
   matchesMovieQuery,
+  matchesMovieQueryRelaxed,
   scoreQueryMatch,
   type ChannelDef,
   type MovieItem,
@@ -134,93 +135,110 @@ function parseDurationSeconds(label?: string): number {
   return parts[0] || 0;
 }
 
-function extractVideoRenderers(html: string, ch: ChannelDef, query: string): MovieItem[] {
-  const results: MovieItem[] = [];
-  const marker = '"videoRenderer":{';
-  let idx = 0;
-  while (idx < html.length) {
-    const start = html.indexOf(marker, idx);
-    if (start === -1) break;
-    const objStart = start + marker.length - 1;
-    let depth = 0;
-    let inString = false;
-    let escaped = false;
-    let end = -1;
+function extractVideoRenderers(
+  html: string,
+  ch: ChannelDef,
+  query: string
+): { strict: MovieItem[]; relaxed: MovieItem[] } {
+  const strict: MovieItem[] = [];
+  const relaxed: MovieItem[] = [];
+  const markers = ['"videoRenderer":{', '"gridVideoRenderer":{', '"compactVideoRenderer":{'];
 
-    for (let i = objStart; i < html.length; i++) {
-      const c = html[i];
-      if (inString) {
-        if (escaped) {
-          escaped = false;
-        } else if (c === '\\') {
-          escaped = true;
-        } else if (c === '"') {
-          inString = false;
-        }
-      } else {
-        if (c === '"') {
-          inString = true;
-        } else if (c === '{') {
-          depth++;
-        } else if (c === '}') {
-          depth--;
-          if (depth === 0) {
-            end = i;
-            break;
+  for (const marker of markers) {
+    let idx = 0;
+    while (idx < html.length) {
+      const start = html.indexOf(marker, idx);
+      if (start === -1) break;
+      const objStart = start + marker.length - 1;
+      let depth = 0;
+      let inString = false;
+      let escaped = false;
+      let end = -1;
+
+      for (let i = objStart; i < html.length; i++) {
+        const c = html[i];
+        if (inString) {
+          if (escaped) {
+            escaped = false;
+          } else if (c === '\\') {
+            escaped = true;
+          } else if (c === '"') {
+            inString = false;
+          }
+        } else {
+          if (c === '"') {
+            inString = true;
+          } else if (c === '{') {
+            depth++;
+          } else if (c === '}') {
+            depth--;
+            if (depth === 0) {
+              end = i;
+              break;
+            }
           }
         }
       }
-    }
 
-    if (end === -1) break;
-    idx = end + 1;
+      if (end === -1) break;
+      idx = end + 1;
 
-    try {
-      const raw = html.slice(objStart, end + 1);
-      const vr = JSON.parse(raw) as {
-        videoId?: string;
-        upcomingEventData?: unknown;
-        title?: { runs?: Array<{ text?: string }>; simpleText?: string };
-        lengthText?: { simpleText?: string };
-        thumbnailOverlays?: Array<{
-          thumbnailOverlayTimeStatusRenderer?: { text?: { simpleText?: string } };
-        }>;
-        navigationEndpoint?: { commandMetadata?: { webCommandMetadata?: { url?: string } } };
-      };
-      if (!vr.videoId || vr.upcomingEventData) continue;
-      const navUrl = vr.navigationEndpoint?.commandMetadata?.webCommandMetadata?.url || '';
-      const title = (vr.title?.runs?.map((r) => r.text || '').join('') || vr.title?.simpleText || '').trim();
-      if (!title || isShortOrClip(navUrl, title)) continue;
+      try {
+        const raw = html.slice(objStart, end + 1);
+        const vr = JSON.parse(raw) as {
+          videoId?: string;
+          upcomingEventData?: unknown;
+          title?: { runs?: Array<{ text?: string }>; simpleText?: string };
+          lengthText?: { simpleText?: string };
+          badges?: Array<{ metadataBadgeRenderer?: { label?: string; style?: string } }>;
+          thumbnailOverlays?: Array<{
+            thumbnailOverlayTimeStatusRenderer?: { text?: { simpleText?: string } };
+          }>;
+          navigationEndpoint?: { commandMetadata?: { webCommandMetadata?: { url?: string } } };
+        };
+        if (!vr.videoId || vr.upcomingEventData) continue;
+        const navUrl = vr.navigationEndpoint?.commandMetadata?.webCommandMetadata?.url || '';
+        const title = (vr.title?.runs?.map((r) => r.text || '').join('') || vr.title?.simpleText || '').trim();
+        if (!title || isShortOrClip(navUrl, title)) continue;
 
-      const overlayDuration =
-        vr.thumbnailOverlays?.find((o) => o?.thumbnailOverlayTimeStatusRenderer?.text?.simpleText)
-          ?.thumbnailOverlayTimeStatusRenderer?.text?.simpleText || '';
-      const durationLabel = (vr.lengthText?.simpleText || overlayDuration).trim();
-      if (durationLabel) {
-        const secs = parseDurationSeconds(durationLabel);
-        if (secs > 0 && secs < 900) continue; // exclude < 15min clips/trailers
-      } else {
-        // Live streams or premieres without fixed duration
-        continue;
+        const isPaidRental = vr.badges?.some((b) => {
+          const lbl = (b?.metadataBadgeRenderer?.label || '').toLowerCase();
+          return lbl.includes('buy') || lbl.includes('rent');
+        });
+        if (isPaidRental) continue;
+
+        const overlayDuration =
+          vr.thumbnailOverlays?.find((o) => o?.thumbnailOverlayTimeStatusRenderer?.text?.simpleText)
+            ?.thumbnailOverlayTimeStatusRenderer?.text?.simpleText || '';
+        const durationLabel = (vr.lengthText?.simpleText || overlayDuration).trim();
+        if (durationLabel) {
+          const secs = parseDurationSeconds(durationLabel);
+          if (secs > 0 && secs < 900) continue; // exclude < 15min clips/trailers
+        } else {
+          // Live streams or premieres without fixed duration
+          continue;
+        }
+
+        const candidate: MovieItem = {
+          videoId: vr.videoId,
+          title,
+          channelName: ch.name,
+          channelHandle: ch.handle,
+          startColor: ch.c1,
+          endColor: ch.c2,
+          durationLabel,
+        };
+        if (matchesMovieQuery(query, candidate)) {
+          strict.push(candidate);
+        } else if (matchesMovieQueryRelaxed(query, candidate)) {
+          relaxed.push(candidate);
+        }
+      } catch {
+        // Ignore malformed chunk
       }
-
-      const candidate: MovieItem = {
-        videoId: vr.videoId,
-        title,
-        channelName: ch.name,
-        channelHandle: ch.handle,
-        startColor: ch.c1,
-        endColor: ch.c2,
-        durationLabel,
-      };
-      if (matchesMovieQuery(query, candidate)) {
-        results.push(candidate);
-      }
-    } catch {
-      // Ignore malformed chunk
     }
   }
-  return results;
+  return { strict, relaxed };
 }
 
 const SEARCH_CACHE_TTL_MS = 60_000;
@@ -238,10 +256,13 @@ async function searchAllChannels(query: string): Promise<MovieItem[]> {
 
   const baseCatalog = await getAllFeedMovies(false);
   const byId = new Map<string, MovieItem>();
+  const relaxedById = new Map<string, MovieItem>();
 
   for (const item of baseCatalog) {
     if (matchesMovieQuery(qTrim, item)) {
       byId.set(item.videoId, item);
+    } else if (matchesMovieQueryRelaxed(qTrim, item)) {
+      relaxedById.set(item.videoId, item);
     }
   }
 
@@ -250,29 +271,37 @@ async function searchAllChannels(query: string): Promise<MovieItem[]> {
     CHANNELS.map(async (ch) => {
       const html = await fetchText(
         `https://www.youtube.com/channel/${ch.channelId}/search?query=${encoded}`,
-        5500
+        6500
       );
-      if (!html) return [];
+      if (!html) return { strict: [], relaxed: [] };
       return extractVideoRenderers(html, ch, qTrim);
     })
   );
 
-  for (const list of remotePerChannel) {
-    for (const item of list) {
+  for (const { strict, relaxed } of remotePerChannel) {
+    for (const item of strict) {
       if (!byId.has(item.videoId)) {
         byId.set(item.videoId, item);
       }
     }
+    for (const item of relaxed) {
+      if (!byId.has(item.videoId) && !relaxedById.has(item.videoId)) {
+        relaxedById.set(item.videoId, item);
+      }
+    }
   }
 
-  const sorted = Array.from(byId.values()).sort(
+  const finalMap = byId.size > 0 ? byId : relaxedById;
+  const sorted = Array.from(finalMap.values()).sort(
     (a, b) => scoreQueryMatch(qLow, b.title) - scoreQueryMatch(qLow, a.title)
   );
-  if (searchCache.size > 80) {
-    const firstKey = searchCache.keys().next().value;
-    if (firstKey !== undefined) searchCache.delete(firstKey);
+  if (sorted.length > 0) {
+    if (searchCache.size > 80) {
+      const firstKey = searchCache.keys().next().value;
+      if (firstKey !== undefined) searchCache.delete(firstKey);
+    }
+    searchCache.set(qLow, { results: sorted, fetchedAt: Date.now() });
   }
-  searchCache.set(qLow, { results: sorted, fetchedAt: Date.now() });
   return sorted;
 }
 

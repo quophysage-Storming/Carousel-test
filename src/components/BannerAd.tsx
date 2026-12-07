@@ -59,12 +59,12 @@ export function BannerAd() {
   return (
     <div
       ref={hostRef}
-      className="px-2 sm:px-6 mt-1.5 shrink-0 relative z-0 w-full flex justify-center overflow-hidden"
+      className="px-2 sm:px-6 mt-2 shrink-0 relative z-0 w-full overflow-hidden"
     >
       <div
         ref={containerRef}
         id={BANNER_CONTAINER_ID}
-        className="w-full max-w-[728px] max-h-[56px] sm:max-h-[68px] overflow-hidden rounded-[14px]"
+        className="w-full h-[80px] max-h-[80px] overflow-hidden rounded-[14px]"
       />
     </div>
   );

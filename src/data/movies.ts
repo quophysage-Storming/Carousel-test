@@ -119,7 +119,26 @@ export function isShortOrClip(linkHref?: string | null, title?: string | null): 
   );
 }
 
-const STOP_WORDS = new Set(['the', 'a', 'an', 'of', 'and', 'in', 'on', 'to', 'for']);
+const STOP_WORDS = new Set([
+  'the',
+  'a',
+  'an',
+  'of',
+  'and',
+  'in',
+  'on',
+  'to',
+  'for',
+  'movie',
+  'movies',
+  'film',
+  'films',
+  'full',
+  'free',
+  'watch',
+  'hd',
+  '4k',
+]);
 
 function normalizeSearchText(input: string): string {
   return input
@@ -150,13 +169,24 @@ export function matchesMovieQuery(rawQuery: string, movie: MovieItem): boolean {
   return hits >= Math.ceil(useTokens.length * 0.7);
 }
 
+export function matchesMovieQueryRelaxed(rawQuery: string, movie: MovieItem): boolean {
+  const q = normalizeSearchText(rawQuery.trim());
+  if (!q) return false;
+  const tLow = normalizeSearchText(movie.title);
+  const rawTokens = q.split(/[^a-z0-9]+/).filter(Boolean);
+  const tokens = rawTokens.filter((w) => !STOP_WORDS.has(w) && w.length >= 3);
+  if (tokens.length === 0) return false;
+  return tokens.some((tok) => tLow.includes(tok));
+}
+
 export function scoreQueryMatch(qLow: string, title: string): number {
   const qNorm = normalizeSearchText(qLow);
   const tNorm = normalizeSearchText(title);
   if (tNorm.includes(qNorm)) return 1000;
   let score = 0;
   for (const tok of qNorm.split(/[^a-z0-9]+/)) {
-    if (tok && tNorm.includes(tok)) score += 10;
+    if (tok && !STOP_WORDS.has(tok) && tNorm.includes(tok)) score += 20;
+    else if (tok && tNorm.includes(tok)) score += 5;
   }
   return score;
 }
