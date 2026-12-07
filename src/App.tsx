@@ -176,7 +176,7 @@ export function App() {
         {/* Isolated Top Ad Banner (contained so third-party script never hijacks page clicks) */}
         <div className="px-2 sm:px-6 mt-2 shrink-0 relative z-0">
           <div
-            className="relative h-[74px] sm:h-[88px] w-full rounded-[18px] overflow-hidden border"
+            className="relative h-[90px] w-full rounded-[18px] overflow-hidden border"
             style={{
               backgroundColor: 'var(--ff-surface-container)',
               borderColor: 'color-mix(in srgb, var(--ff-outline) 28%, transparent)',
@@ -204,9 +204,9 @@ export function App() {
               key={adRefreshTick}
               src={`/ad-banner.html?r=${adRefreshTick}`}
               title="Sponsored banner"
-              loading="lazy"
+              loading="eager"
               referrerPolicy="no-referrer-when-downgrade"
-              sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
               className="relative z-[1] h-full w-full border-0"
             />
 
