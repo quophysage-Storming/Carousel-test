@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Check } from 'lucide-react';
 import { COLOR_SPECS, type ThemeMode } from '../data/themes';
 
@@ -28,6 +29,15 @@ export function ThemeBottomSheet({
   onAmoledChange,
   onClose,
 }: ThemeBottomSheetProps) {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   return (
@@ -39,7 +49,7 @@ export function ThemeBottomSheet({
       aria-label="Theme and Colors"
     >
       <div
-        className="w-full max-w-[540px] rounded-t-[28px] px-5 pt-3 pb-7 shadow-2xl transition-transform"
+        className="w-full max-w-[540px] max-h-[88dvh] overflow-y-auto overscroll-contain rounded-t-[28px] px-5 pt-3 pb-7 shadow-2xl"
         style={{
           backgroundColor: 'var(--ff-surface-elevated)',
           color: 'var(--ff-on-surface)',
@@ -47,7 +57,10 @@ export function ThemeBottomSheet({
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mx-auto mb-4 h-1 w-9 rounded-full opacity-35" style={{ backgroundColor: 'var(--ff-on-surface-variant)' }} />
+        <div
+          className="mx-auto mb-4 h-1 w-9 rounded-full opacity-35"
+          style={{ backgroundColor: 'var(--ff-on-surface-variant)' }}
+        />
 
         <div className="flex items-center justify-between mb-4">
           <h2 className="font-display text-[20px] font-bold tracking-tight">Theme &amp; Colors</h2>
@@ -76,7 +89,7 @@ export function ThemeBottomSheet({
                   key={m.id}
                   type="button"
                   onClick={() => onModeChange(m.id)}
-                  className="py-2 rounded-full text-[13px] font-semibold transition-colors cursor-pointer"
+                  className="py-2 rounded-full text-[13px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
                   style={{
                     backgroundColor: active ? 'var(--ff-primary-container)' : 'transparent',
                     color: active ? 'var(--ff-on-primary-container)' : 'var(--ff-on-surface-variant)',
@@ -89,17 +102,22 @@ export function ThemeBottomSheet({
           </div>
         </div>
 
-        <label
+        <div
           className="flex items-center justify-between py-3 px-4 rounded-2xl mb-5 cursor-pointer"
           style={{ backgroundColor: 'var(--ff-surface-container)' }}
+          onClick={() => onAmoledChange(!amoled)}
         >
           <span className="text-[14px] font-medium">AMOLED Pure Black</span>
           <button
             type="button"
             role="switch"
             aria-checked={amoled}
-            onClick={() => onAmoledChange(!amoled)}
-            className="relative inline-flex h-7 w-12 items-center rounded-full transition-colors cursor-pointer"
+            aria-label="Toggle AMOLED Pure Black"
+            onClick={(e) => {
+              e.stopPropagation();
+              onAmoledChange(!amoled);
+            }}
+            className="relative inline-flex h-7 w-12 items-center rounded-full transition-colors cursor-pointer shrink-0"
             style={{
               backgroundColor: amoled ? 'var(--ff-primary)' : 'var(--ff-outline)',
             }}
@@ -111,7 +129,7 @@ export function ThemeBottomSheet({
               }}
             />
           </button>
-        </label>
+        </div>
 
         <div>
           <p className="text-[13px] font-medium mb-3" style={{ color: 'var(--ff-on-surface-variant)' }}>

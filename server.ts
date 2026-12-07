@@ -182,6 +182,9 @@ function extractVideoRenderers(html: string, ch: ChannelDef, query: string): Mov
         upcomingEventData?: unknown;
         title?: { runs?: Array<{ text?: string }>; simpleText?: string };
         lengthText?: { simpleText?: string };
+        thumbnailOverlays?: Array<{
+          thumbnailOverlayTimeStatusRenderer?: { text?: { simpleText?: string } };
+        }>;
         navigationEndpoint?: { commandMetadata?: { webCommandMetadata?: { url?: string } } };
       };
       if (!vr.videoId || vr.upcomingEventData) continue;
@@ -189,7 +192,10 @@ function extractVideoRenderers(html: string, ch: ChannelDef, query: string): Mov
       const title = (vr.title?.runs?.map((r) => r.text || '').join('') || vr.title?.simpleText || '').trim();
       if (!title || isShortOrClip(navUrl, title)) continue;
 
-      const durationLabel = vr.lengthText?.simpleText?.trim() || '';
+      const overlayDuration =
+        vr.thumbnailOverlays?.find((o) => o?.thumbnailOverlayTimeStatusRenderer?.text?.simpleText)
+          ?.thumbnailOverlayTimeStatusRenderer?.text?.simpleText || '';
+      const durationLabel = (vr.lengthText?.simpleText || overlayDuration).trim();
       if (durationLabel) {
         const secs = parseDurationSeconds(durationLabel);
         if (secs > 0 && secs < 900) continue; // exclude < 15min clips/trailers

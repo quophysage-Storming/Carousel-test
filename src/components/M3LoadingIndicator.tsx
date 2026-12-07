@@ -8,11 +8,11 @@ interface ShapeDef {
 
 const SHAPES: ShapeDef[] = [
   { points: 10, innerFactor: 0.72 },
-  { points: 6, innerFactor: 0.66 },
+  { points: 6, innerFactor: 0.64 },
   { points: 4, innerFactor: 0.56 },
   { points: 8, innerFactor: 0.80 },
   { points: 5, innerFactor: 0.62 },
-  { points: 7, innerFactor: 0.75 },
+  { points: 7, innerFactor: 0.74 },
 ];
 
 function buildPolygonPath(cx: number, cy: number, radius: number, points: number, innerFactor: number): string {
@@ -36,7 +36,7 @@ function interpolatePaths(
   b: ShapeDef,
   t: number
 ): string {
-  const samples = 40;
+  const samples = 48;
   const coords: string[] = [];
   for (let i = 0; i < samples; i++) {
     const theta = (i / samples) * Math.PI * 2 - Math.PI / 2;
@@ -54,7 +54,7 @@ function interpolatePaths(
   return `M${coords.join(' L')} Z`;
 }
 
-export function M3LoadingIndicator({ size = 44 }: { size?: number }) {
+export function M3LoadingIndicator({ size = 64 }: { size?: number }) {
   const reduceMotion = useReduceMotion();
   const [phase, setPhase] = useState(0);
 
@@ -63,7 +63,7 @@ export function M3LoadingIndicator({ size = 44 }: { size?: number }) {
     let rafId = 0;
     const start = performance.now();
     const tick = (now: number) => {
-      const elapsed = now - start;
+      const elapsed = Math.max(0, now - start);
       setPhase((elapsed / 680) % SHAPES.length);
       rafId = requestAnimationFrame(tick);
     };
@@ -71,15 +71,19 @@ export function M3LoadingIndicator({ size = 44 }: { size?: number }) {
     return () => cancelAnimationFrame(rafId);
   }, [reduceMotion]);
 
-  const idxA = Math.floor(phase) % SHAPES.length;
-  const idxB = (idxA + 1) % SHAPES.length;
-  const frac = phase - Math.floor(phase);
+  const safePhase = Number.isFinite(phase) && phase >= 0 ? phase : 0;
+  const len = SHAPES.length;
+  const idxA = ((Math.floor(safePhase) % len) + len) % len;
+  const idxB = (idxA + 1) % len;
+  const shapeA = SHAPES[idxA] ?? SHAPES[0];
+  const shapeB = SHAPES[idxB] ?? SHAPES[0];
+  const frac = safePhase - Math.floor(safePhase);
   const eased = 0.5 - 0.5 * Math.cos(frac * Math.PI);
-  const rotation = reduceMotion ? 0 : (phase * 60) % 360;
+  const rotation = reduceMotion ? 0 : (safePhase * 60) % 360;
 
   const pathD = reduceMotion
-    ? buildPolygonPath(24, 24, 15, SHAPES[0].points, SHAPES[0].innerFactor)
-    : interpolatePaths(24, 24, 15, SHAPES[idxA], SHAPES[idxB], eased);
+    ? buildPolygonPath(24, 24, 17, SHAPES[0].points, SHAPES[0].innerFactor)
+    : interpolatePaths(24, 24, 17, shapeA, shapeB, eased);
 
   return (
     <div
@@ -94,8 +98,8 @@ export function M3LoadingIndicator({ size = 44 }: { size?: number }) {
       aria-label="Loading"
     >
       <svg
-        width={Math.round(size * 0.72)}
-        height={Math.round(size * 0.72)}
+        width={Math.round(size * 0.74)}
+        height={Math.round(size * 0.74)}
         viewBox="0 0 48 48"
         style={{ transform: `rotate(${rotation}deg)` }}
       >

@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   Maximize2,
   Minimize2,
   Pause,
   Play,
+  RefreshCw,
   RotateCcw,
   RotateCw,
   Settings,
   Subtitles,
 } from 'lucide-react';
-import type { MovieItem } from '../data/movies';
+import { getThumbnailUrl, type MovieItem } from '../data/movies';
 
 interface CinemaPlayerProps {
   movie: MovieItem | null;
@@ -27,9 +29,11 @@ interface YTPlayerInstance {
   getPlayerState: () => number;
   setPlaybackQuality: (q: string) => void;
   getPlaybackQuality: () => string;
+  getAvailableQualityLevels?: () => string[];
   loadModule?: (mod: string) => void;
   unloadModule?: (mod: string) => void;
   setOption?: (mod: string, option: string, value: unknown) => void;
+  getOption?: (mod: string, option: string) => unknown;
 }
 
 declare global {
@@ -38,22 +42,17 @@ declare global {
       Player: new (
         el: HTMLElement | string,
         opts: {
+          width?: string | number;
+          height?: string | number;
           videoId: string;
           playerVars?: Record<string, string | number>;
           events?: {
             onReady?: (e: { target: YTPlayerInstance }) => void;
             onStateChange?: (e: { data: number; target: YTPlayerInstance }) => void;
-            onError?: () => void;
+            onError?: (e: { data: number }) => void;
           };
         }
       ) => YTPlayerInstance;
-      PlayerState?: {
-        UNSTARTED: number;
-        ENDED: number;
-        PLAYING: number;
-        PAUSED: number;
-        BUFFERING: number;
-      };
     };
     onYouTubeIframeAPIReady?: () => void;
   }
@@ -87,12 +86,32 @@ function formatTime(totalSeconds: number): string {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
+function escapeRegExp(val: string): string {
+  return val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function sanitizePlayerTitle(title: string, channelName: string, channelHandle: string): string {
+  let clean = title;
+  if (channelName) {
+    const escapedName = escapeRegExp(channelName.trim());
+    clean = clean
+      .replace(new RegExp(`\\s*[|\\-–—•]+\\s*${escapedName}\\s*$`, 'i'), '')
+      .replace(new RegExp(`^\\s*${escapedName}\\s*[|\\-–—•:]+\\s*`, 'i'), '')
+      .replace(new RegExp(`\\s*\\(${escapedName}\\)\\s*$`, 'i'), '');
+  }
+  if (channelHandle) {
+    const escapedHandle = escapeRegExp(channelHandle.trim());
+    clean = clean.replace(new RegExp(escapedHandle, 'ig'), '');
+  }
+  return clean.trim() || 'Now Playing';
+}
+
 let ytApiPromise: Promise<void> | null = null;
 function loadYouTubeApi(): Promise<void> {
   if (window.YT?.Player) return Promise.resolve();
   if (ytApiPromise) return ytApiPromise;
 
-  ytApiPromise = new Promise<void>((resolve) => {
+  ytApiPromise = new Promise<void>((resolve, reject) => {
     const prev = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
       prev?.();
@@ -100,6 +119,10 @@ function loadYouTubeApi(): Promise<void> {
     };
     const tag = document.createElement('script');
     tag.src = 'https://www.youtube.com/iframe_api';
+    tag.onerror = () => {
+      ytApiPromise = null;
+      reject(new Error('Failed to load video player'));
+    };
     document.head.appendChild(tag);
   });
   return ytApiPromise;
@@ -110,8 +133,11 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayerInstance | null>(null);
   const hideTimerRef = useRef<number | null>(null);
+  const isScrubbingRef = useRef(false);
+  const activeMenuRef = useRef<'none' | 'quality' | 'captions'>('none');
 
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [playerReady, setPlayerReady] = useState(false);
   const [playerState, setPlayerState] = useState<number>(-1);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -120,63 +146,150 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
   const [captionSize, setCaptionSize] = useState(0);
   const [activeMenu, setActiveMenu] = useState<'none' | 'quality' | 'captions'>('none');
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [embedError, setEmbedError] = useState<string | null>(null);
+  const [retrySeed, setRetrySeed] = useState(0);
+  const [posterMode, setPosterMode] = useState<'hq' | 'mq' | 'gradient'>('hq');
 
-  const resetHideTimer = useCallback(() => {
+  activeMenuRef.current = activeMenu;
+
+  const scheduleHide = useCallback(() => {
     if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
     setControlsVisible(true);
     hideTimerRef.current = window.setTimeout(() => {
-      setControlsVisible((prev) => (activeMenu === 'none' ? false : prev));
+      if (activeMenuRef.current === 'none') {
+        setControlsVisible(false);
+      }
     }, 3500);
-  }, [activeMenu]);
+  }, []);
+
+  const exitFullscreenSafe = useCallback(async () => {
+    try {
+      const orient = screen.orientation as unknown as { unlock?: () => void };
+      orient?.unlock?.();
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Ignore fullscreen exit failures
+    }
+  }, []);
+
+  const handleClose = useCallback(() => {
+    void exitFullscreenSafe();
+    onClose();
+  }, [exitFullscreenSafe, onClose]);
+
+  // Keep refs for lifecycle safety so opening menus or toggling UI NEVER re-initializes the player
+  const scheduleHideRef = useRef(scheduleHide);
+  scheduleHideRef.current = scheduleHide;
+  const exitFullscreenRef = useRef(exitFullscreenSafe);
+  exitFullscreenRef.current = exitFullscreenSafe;
+
+  const movieId = movie?.videoId || '';
 
   useEffect(() => {
-    if (!movie) return;
+    if (!movieId) return;
     let cancelled = false;
+    setPlayerReady(false);
     setPlayerState(-1);
     setCurrentTime(0);
     setDuration(0);
+    setQuality('default');
+    setCaptionsOn(false);
     setActiveMenu('none');
     setControlsVisible(true);
+    setEmbedError(null);
+    setPosterMode('hq');
 
-    void loadYouTubeApi().then(() => {
-      if (cancelled || !stageRef.current || !window.YT?.Player) return;
-      stageRef.current.innerHTML = '';
-      const mountEl = document.createElement('div');
-      mountEl.className = 'w-full h-full';
-      stageRef.current.appendChild(mountEl);
+    void loadYouTubeApi()
+      .then(() => {
+        if (cancelled || !stageRef.current || !window.YT?.Player) return;
+        stageRef.current.innerHTML = '';
+        const mountEl = document.createElement('div');
+        mountEl.className = 'w-full h-full';
+        stageRef.current.appendChild(mountEl);
 
-      playerRef.current = new window.YT.Player(mountEl, {
-        videoId: movie.videoId,
-        playerVars: {
-          autoplay: 1,
-          controls: 0,
-          disablekb: 1,
-          fs: 0,
-          iv_load_policy: 3,
-          modestbranding: 1,
-          rel: 0,
-          playsinline: 1,
-          cc_load_policy: 0,
-        },
-        events: {
-          onReady: (e) => {
-            if (cancelled) return;
-            setDuration(e.target.getDuration() || 0);
-            e.target.playVideo();
+        playerRef.current = new window.YT.Player(mountEl, {
+          width: '100%',
+          height: '100%',
+          videoId: movieId,
+          playerVars: {
+            autoplay: 1,
+            controls: 0,
+            disablekb: 1,
+            fs: 0,
+            iv_load_policy: 3,
+            modestbranding: 1,
+            rel: 0,
+            playsinline: 1,
+            cc_load_policy: 0,
+            enablejsapi: 1,
+            origin: window.location.origin,
           },
-          onStateChange: (e) => {
-            if (cancelled) return;
-            setPlayerState(e.data);
-            const d = e.target.getDuration();
-            if (d > 0) setDuration(d);
+          events: {
+            onReady: (e) => {
+              if (cancelled) return;
+              setPlayerReady(true);
+              const d = e.target.getDuration();
+              if (Number.isFinite(d) && d > 0) setDuration(d);
+              const iframe = stageRef.current?.querySelector('iframe');
+              if (iframe) {
+                iframe.setAttribute(
+                  'allow',
+                  'autoplay; fullscreen; encrypted-media; picture-in-picture'
+                );
+                iframe.style.width = '100%';
+                iframe.style.height = '100%';
+                iframe.style.border = '0';
+              }
+              try {
+                e.target.playVideo();
+              } catch {
+                // Autoplay blocked by browser; user tap on Play will start playback cleanly
+              }
+            },
+            onStateChange: (e) => {
+              if (cancelled) return;
+              setPlayerReady(true);
+              setPlayerState(e.data);
+              const d = e.target.getDuration();
+              if (Number.isFinite(d) && d > 0) setDuration(d);
+              if (e.data === 1) {
+                scheduleHideRef.current();
+              } else {
+                if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+                setControlsVisible(true);
+              }
+            },
+            onError: (e) => {
+              if (cancelled) return;
+              setPlayerReady(true);
+              const code = e?.data;
+              if (code === 101 || code === 150) {
+                setEmbedError('This title cannot be streamed in embedded mode.');
+              } else if (code === 100) {
+                setEmbedError('This movie is unavailable right now.');
+              } else {
+                setEmbedError('Unable to load playback right now. Please tap Retry.');
+              }
+            },
           },
-        },
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPlayerReady(true);
+          setEmbedError('Could not initialize the video player. Please check your connection.');
+        }
       });
-    });
+
+    const readyFallbackTimer = window.setTimeout(() => {
+      if (!cancelled) setPlayerReady(true);
+    }, 4000);
 
     const interval = window.setInterval(() => {
       const p = playerRef.current;
-      if (!p) return;
+      if (!p || isScrubbingRef.current) return;
       try {
         const cur = p.getCurrentTime();
         const dur = p.getDuration();
@@ -189,6 +302,7 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
 
     return () => {
       cancelled = true;
+      window.clearTimeout(readyFallbackTimer);
       window.clearInterval(interval);
       if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
       try {
@@ -197,8 +311,9 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
         // Ignore cleanup errors
       }
       playerRef.current = null;
+      void exitFullscreenRef.current();
     };
-  }, [movie]);
+  }, [movieId, retrySeed]);
 
   useEffect(() => {
     const onFsChange = () => {
@@ -208,30 +323,39 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
-  if (!movie) return null;
-
   const isPlaying = playerState === 1;
-  const isBuffering = playerState === 3 || playerState === -1;
-  const hideYouTubeOverlay = playerState === -1 || playerState === 0 || playerState === 2;
+  // Show spinner ONLY during actual buffering (3) or initial API boot before onReady
+  const isBuffering = !embedError && (playerState === 3 || !playerReady);
+  // Keep YouTube paused/unstarted/ended UI completely hidden behind Cinema Cover Shield
+  const hideYouTubeOverlay = Boolean(embedError) || playerState !== 1;
 
-  const togglePlay = () => {
+  const togglePlay = useCallback(() => {
     const p = playerRef.current;
-    if (!p) return;
-    if (isPlaying) p.pauseVideo();
-    else p.playVideo();
-    resetHideTimer();
-  };
+    if (!p || embedError) return;
+    if (playerState === 1) {
+      p.pauseVideo();
+      setControlsVisible(true);
+    } else {
+      p.playVideo();
+      scheduleHide();
+    }
+  }, [embedError, playerState, scheduleHide]);
 
-  const seekBy = (delta: number) => {
-    const p = playerRef.current;
-    if (!p) return;
-    const target = Math.max(0, Math.min(duration || 99999, (p.getCurrentTime() || 0) + delta));
-    p.seekTo(target, true);
-    setCurrentTime(target);
-    resetHideTimer();
-  };
+  const seekBy = useCallback(
+    (delta: number) => {
+      const p = playerRef.current;
+      if (!p || embedError) return;
+      const cur = p.getCurrentTime() || currentTime || 0;
+      const maxD = duration > 0 ? duration : 99999;
+      const target = Math.max(0, Math.min(maxD, cur + delta));
+      p.seekTo(target, true);
+      setCurrentTime(target);
+      scheduleHide();
+    },
+    [currentTime, duration, embedError, scheduleHide]
+  );
 
-  const toggleRotateFullscreen = async () => {
+  const toggleRotateFullscreen = useCallback(async () => {
     const el = containerRef.current;
     if (!el) return;
     try {
@@ -240,25 +364,67 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
         const orient = screen.orientation as unknown as { lock?: (mode: string) => Promise<void> };
         await orient?.lock?.('landscape').catch(() => undefined);
       } else {
-        const orient = screen.orientation as unknown as { unlock?: () => void };
-        orient?.unlock?.();
-        await document.exitFullscreen();
+        await exitFullscreenSafe();
       }
     } catch {
-      // Orientation lock not supported on desktop browsers
+      // Orientation lock or fullscreen not permitted on some mobile webviews
     }
-    resetHideTimer();
-  };
+    scheduleHide();
+  }, [exitFullscreenSafe, scheduleHide]);
+
+  useEffect(() => {
+    if (!movie) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (activeMenu !== 'none') {
+          setActiveMenu('none');
+        } else {
+          handleClose();
+        }
+      } else if (e.key === ' ' || e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        seekBy(-10);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        seekBy(10);
+      } else if (e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        void toggleRotateFullscreen();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [movie, activeMenu, handleClose, togglePlay, seekBy, toggleRotateFullscreen]);
+
+  const displayTitle = useMemo(
+    () => (movie ? sanitizePlayerTitle(movie.title, movie.channelName, movie.channelHandle) : ''),
+    [movie]
+  );
+
+  if (!movie) return null;
+
+  const progressPct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
+  const overlayShown = controlsVisible || activeMenu !== 'none' || !isPlaying || Boolean(embedError);
 
   const applyQuality = (qId: string) => {
     setQuality(qId);
-    try {
-      playerRef.current?.setPlaybackQuality(qId);
-    } catch {
-      // Ignore
+    const p = playerRef.current;
+    if (p) {
+      try {
+        const cur = p.getCurrentTime();
+        p.setPlaybackQuality(qId);
+        if (Number.isFinite(cur) && cur > 0) {
+          p.seekTo(cur, true);
+        }
+      } catch {
+        // Ignore
+      }
     }
     setActiveMenu('none');
-    resetHideTimer();
+    scheduleHide();
   };
 
   const applyCaptions = (enabled: boolean, sizeVal = captionSize) => {
@@ -270,6 +436,12 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
         if (enabled) {
           p.loadModule?.('captions');
           p.setOption?.('captions', 'fontSize', sizeVal);
+          const tracklist = p.getOption?.('captions', 'tracklist') as
+            | Array<{ languageCode?: string }>
+            | undefined;
+          if (Array.isArray(tracklist) && tracklist.length > 0 && tracklist[0]?.languageCode) {
+            p.setOption?.('captions', 'track', { languageCode: tracklist[0].languageCode });
+          }
         } else {
           p.unloadModule?.('captions');
         }
@@ -277,165 +449,280 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
         // Ignore
       }
     }
-    resetHideTimer();
+    scheduleHide();
+  };
+
+  const handleStageTap = () => {
+    if (activeMenu !== 'none') {
+      setActiveMenu('none');
+      return;
+    }
+    if (!isPlaying) {
+      setControlsVisible(true);
+      return;
+    }
+    if (controlsVisible) {
+      if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+      setControlsVisible(false);
+    } else {
+      scheduleHide();
+    }
   };
 
   return (
     <div
       ref={containerRef}
-      className="fixed inset-0 z-50 bg-black text-white select-none overflow-hidden"
-      onMouseMove={resetHideTimer}
-      onClick={() => {
-        if (activeMenu !== 'none') {
-          setActiveMenu('none');
-          return;
+      className="fixed inset-0 z-50 bg-black text-white select-none overflow-hidden flex items-center justify-center"
+      onPointerMove={(e) => {
+        // Only reset hide timer on mouse hover when controls are already visible (prevents mobile touch mousemove/click conflict)
+        if (e.pointerType === 'mouse' && controlsVisible && isPlaying) {
+          scheduleHide();
         }
-        setControlsVisible((v) => !v);
       }}
+      onClick={handleStageTap}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Playing ${displayTitle}`}
     >
-      {/* YouTube IFrame Host */}
-      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-        <div ref={stageRef} className="w-full h-full [&>iframe]:w-full [&>iframe]:h-full [&>iframe]:border-0" />
+      {/* Responsive 16:9 Cinema Frame with vertical overscan cropping YouTube channel header & watermark */}
+      <div className="relative w-full h-full flex items-center justify-center pointer-events-none">
+        <div
+          className="relative overflow-hidden bg-black"
+          style={{
+            width: 'min(100vw, calc(100dvh * 16 / 9))',
+            aspectRatio: '16 / 9',
+          }}
+        >
+          <div
+            ref={stageRef}
+            className="absolute inset-x-0 -top-[68px] h-[calc(100%+136px)] [&>iframe]:w-full [&>iframe]:h-full [&>iframe]:border-0"
+          />
+        </div>
       </div>
 
-      {/* Cinema Cover Shield hides YouTube end screens / paused related grids / unstarted brand overlays */}
+      {/* Cinema Poster + Cover Shield hides YouTube unstarted/paused/ended overlays and channel cards */}
       <div
-        className="absolute inset-0 bg-black/95 transition-opacity duration-200 pointer-events-none"
+        className="absolute inset-0 transition-opacity duration-200 pointer-events-none flex items-center justify-center bg-black"
         style={{ opacity: hideYouTubeOverlay ? 1 : 0 }}
-      />
+      >
+        {posterMode !== 'gradient' ? (
+          <img
+            src={getThumbnailUrl(movie.videoId, posterMode)}
+            alt=""
+            referrerPolicy="no-referrer"
+            onError={() => setPosterMode((prev) => (prev === 'hq' ? 'mq' : 'gradient'))}
+            className="w-full h-full object-contain opacity-35 blur-[2px]"
+          />
+        ) : (
+          <div
+            className="w-full h-full opacity-30"
+            style={{ background: `linear-gradient(135deg, ${movie.startColor}, ${movie.endColor})` }}
+          />
+        )}
+        <div className="absolute inset-0 bg-black/55" />
+      </div>
 
-      {/* Top edge shield while active */}
-      <div
-        className="absolute inset-x-0 top-0 h-16 pointer-events-none"
-        style={{
-          background: 'linear-gradient(to bottom, rgba(0,0,0,0.82), rgba(0,0,0,0))',
-        }}
-      />
+      {/* Error Recovery Overlay */}
+      {embedError && (
+        <div
+          className="absolute inset-0 z-30 flex flex-col items-center justify-center px-6 text-center bg-black/85"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div
+            className="h-14 w-14 rounded-full flex items-center justify-center mb-4"
+            style={{ backgroundColor: 'rgba(255,255,255,0.14)' }}
+          >
+            <AlertCircle className="w-7 h-7 text-white" />
+          </div>
+          <h3 className="font-display text-lg font-bold max-w-md">{embedError}</h3>
+          <p className="mt-1.5 text-sm text-white/75 max-w-md line-clamp-2">{displayTitle}</p>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={handleClose}
+              className="px-5 py-2.5 rounded-full text-sm font-semibold bg-white/15 hover:bg-white/25 transition-colors cursor-pointer"
+            >
+              Back to Movies
+            </button>
+            <button
+              type="button"
+              onClick={() => setRetrySeed((n) => n + 1)}
+              className="px-5 py-2.5 rounded-full text-sm font-semibold flex items-center gap-2 transition-colors cursor-pointer"
+              style={{
+                backgroundColor: 'var(--ff-primary-container)',
+                color: 'var(--ff-on-primary-container)',
+              }}
+            >
+              <RefreshCw className="w-4 h-4" />
+              Retry
+            </button>
+          </div>
+        </div>
+      )}
 
-      {/* ExoPlayer-style Controls Overlay */}
+      {/* ExoPlayer-Style Responsive Controls Overlay */}
       <div
-        className="absolute inset-0 flex flex-col justify-between transition-opacity duration-200"
+        className="absolute inset-0 z-20 flex flex-col justify-between transition-opacity duration-200"
         style={{
-          opacity: controlsVisible || activeMenu !== 'none' || !isPlaying ? 1 : 0,
-          pointerEvents: controlsVisible || activeMenu !== 'none' || !isPlaying ? 'auto' : 'none',
+          opacity: overlayShown ? 1 : 0,
+          pointerEvents: overlayShown ? 'auto' : 'none',
           background:
-            'linear-gradient(to bottom, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0.12) 25%, rgba(0,0,0,0.12) 72%, rgba(0,0,0,0.85) 100%)',
+            'linear-gradient(to bottom, rgba(0,0,0,0.82) 0%, rgba(0,0,0,0.18) 24%, rgba(0,0,0,0.18) 72%, rgba(0,0,0,0.88) 100%)',
+          paddingTop: 'max(12px, env(safe-area-inset-top))',
+          paddingBottom: 'max(14px, env(safe-area-inset-bottom))',
+          paddingLeft: 'max(12px, env(safe-area-inset-left))',
+          paddingRight: 'max(12px, env(safe-area-inset-right))',
         }}
       >
-        {/* Top Bar */}
+        {/* Top Bar (No Channel Name Shown) */}
         <div
-          className="flex items-center gap-2 px-3 sm:px-5 pt-3 sm:pt-4"
+          className="flex items-center gap-2 sm:gap-3 px-1 sm:px-3"
           onClick={(e) => e.stopPropagation()}
         >
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Back to movies"
-            className="h-11 w-11 rounded-full flex items-center justify-center hover:bg-white/15 transition-colors cursor-pointer"
+            className="h-11 w-11 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            style={{ backgroundColor: 'rgba(255,255,255,0.16)', color: '#ffffff' }}
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
 
-          <h2 className="flex-1 min-w-0 font-display text-[15px] sm:text-base font-semibold truncate">
-            {movie.title}
+          <h2 className="flex-1 min-w-0 font-display text-[15px] sm:text-lg font-semibold truncate text-white">
+            {displayTitle}
           </h2>
 
-          <button
-            type="button"
-            onClick={() => setActiveMenu((m) => (m === 'captions' ? 'none' : 'captions'))}
-            aria-label="Captions settings"
-            className="h-10 px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold hover:bg-white/15 transition-colors cursor-pointer"
-            style={{
-              backgroundColor: captionsOn ? 'var(--ff-primary)' : 'rgba(255,255,255,0.12)',
-            }}
-          >
-            <Subtitles className="w-4 h-4" />
-            <span className="hidden sm:inline">CC</span>
-          </button>
+          {!embedError && (
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setActiveMenu((m) => (m === 'captions' ? 'none' : 'captions'))}
+                aria-label="Captions settings"
+                className="h-10 px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                style={{
+                  backgroundColor: captionsOn ? 'var(--ff-primary-container)' : 'rgba(255,255,255,0.16)',
+                  color: captionsOn ? 'var(--ff-on-primary-container)' : '#ffffff',
+                }}
+              >
+                <Subtitles className="w-4 h-4" />
+                <span>CC</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveMenu((m) => (m === 'quality' ? 'none' : 'quality'))}
-            aria-label="Video quality settings"
-            className="h-10 px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold hover:bg-white/15 transition-colors cursor-pointer"
-            style={{ backgroundColor: 'rgba(255,255,255,0.12)' }}
-          >
-            <Settings className="w-4 h-4" />
-            <span className="hidden sm:inline">
-              {QUALITY_OPTIONS.find((q) => q.id === quality)?.label || 'Auto'}
-            </span>
-          </button>
+              <button
+                type="button"
+                onClick={() => setActiveMenu((m) => (m === 'quality' ? 'none' : 'quality'))}
+                aria-label="Video quality settings"
+                className="h-10 px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                style={{ backgroundColor: 'rgba(255,255,255,0.16)', color: '#ffffff' }}
+              >
+                <Settings className="w-4 h-4" />
+                <span>{QUALITY_OPTIONS.find((q) => q.id === quality)?.label || 'Auto'}</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Center Transport Controls */}
+        {!embedError ? (
+          <div
+            className="flex items-center justify-center gap-6 sm:gap-12 my-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => seekBy(-10)}
+              aria-label="Rewind 10 seconds"
+              className="h-12 w-12 sm:h-14 sm:w-14 rounded-full flex flex-col items-center justify-center transition-transform active:scale-95 cursor-pointer"
+              style={{ backgroundColor: 'rgba(255,255,255,0.18)', color: '#ffffff' }}
+            >
+              <RotateCcw className="w-5 h-5 sm:w-6 sm:h-6" />
+              <span className="text-[9px] font-bold leading-none mt-0.5">10</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={togglePlay}
+              aria-label={isPlaying ? 'Pause' : 'Play'}
+              className="h-16 w-16 sm:h-[72px] sm:w-[72px] rounded-full flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer shadow-lg"
+              style={{
+                backgroundColor: 'var(--ff-primary-container)',
+                color: 'var(--ff-on-primary-container)',
+              }}
+            >
+              {isBuffering ? (
+                <span
+                  className="h-7 w-7 rounded-full border-[3px] animate-spin"
+                  style={{
+                    borderColor: 'color-mix(in srgb, currentColor 28%, transparent)',
+                    borderTopColor: 'currentColor',
+                  }}
+                />
+              ) : isPlaying ? (
+                <Pause className="w-7 h-7 sm:w-8 sm:h-8 fill-current" />
+              ) : (
+                <Play className="w-7 h-7 sm:w-8 sm:h-8 fill-current ml-0.5" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => seekBy(10)}
+              aria-label="Forward 10 seconds"
+              className="h-12 w-12 sm:h-14 sm:w-14 rounded-full flex flex-col items-center justify-center transition-transform active:scale-95 cursor-pointer"
+              style={{ backgroundColor: 'rgba(255,255,255,0.18)', color: '#ffffff' }}
+            >
+              <RotateCw className="w-5 h-5 sm:w-6 sm:h-6" />
+              <span className="text-[9px] font-bold leading-none mt-0.5">10</span>
+            </button>
+          </div>
+        ) : (
+          <div />
+        )}
+
+        {/* Bottom Scrubber & Single Rotate / Fullscreen Button */}
         <div
-          className="flex items-center justify-center gap-8 sm:gap-12"
+          className="px-2 sm:px-4 flex items-center gap-2.5 sm:gap-3"
           onClick={(e) => e.stopPropagation()}
         >
-          <button
-            type="button"
-            onClick={() => seekBy(-10)}
-            aria-label="Rewind 10 seconds"
-            className="h-12 w-12 rounded-full flex items-center justify-center bg-white/12 hover:bg-white/25 transition-colors cursor-pointer"
-          >
-            <RotateCcw className="w-6 h-6" />
-          </button>
-
-          <button
-            type="button"
-            onClick={togglePlay}
-            aria-label={isPlaying ? 'Pause' : 'Play'}
-            className="h-16 w-16 rounded-full flex items-center justify-center transition-transform hover:scale-105 cursor-pointer"
-            style={{
-              backgroundColor: 'var(--ff-primary)',
-              color: '#ffffff',
-            }}
-          >
-            {isBuffering ? (
-              <span className="h-7 w-7 rounded-full border-2 border-white/30 border-t-white animate-spin" />
-            ) : isPlaying ? (
-              <Pause className="w-7 h-7 fill-white" />
-            ) : (
-              <Play className="w-7 h-7 fill-white ml-0.5" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => seekBy(10)}
-            aria-label="Forward 10 seconds"
-            className="h-12 w-12 rounded-full flex items-center justify-center bg-white/12 hover:bg-white/25 transition-colors cursor-pointer"
-          >
-            <RotateCw className="w-6 h-6" />
-          </button>
-        </div>
-
-        {/* Bottom Scrubber & Single Rotate/Fullscreen Button */}
-        <div
-          className="px-4 sm:px-6 pb-4 sm:pb-5 flex items-center gap-3"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <span className="text-xs font-medium tabular-nums w-12 text-right">
+          <span className="text-xs font-semibold tabular-nums min-w-[42px] text-right text-white">
             {formatTime(currentTime)}
           </span>
 
-          <input
-            type="range"
-            min={0}
-            max={Math.max(1, duration)}
-            value={Math.min(currentTime, Math.max(1, duration))}
-            onChange={(e) => {
-              const val = Number(e.target.value);
-              setCurrentTime(val);
-              playerRef.current?.seekTo(val, true);
-              resetHideTimer();
-            }}
-            aria-label="Seek timeline"
-            className="flex-1 h-1.5 rounded-full cursor-pointer accent-white"
-            style={{ accentColor: 'var(--ff-primary)' }}
-          />
+          <div className="relative flex-1 flex items-center h-8">
+            <div className="w-full h-1.5 rounded-full bg-white/25 overflow-hidden pointer-events-none">
+              <div
+                className="h-full rounded-full"
+                style={{
+                  width: `${progressPct}%`,
+                  backgroundColor: 'var(--ff-primary-container)',
+                }}
+              />
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={Math.max(1, duration)}
+              value={Math.min(currentTime, Math.max(1, duration))}
+              disabled={Boolean(embedError)}
+              onPointerDown={() => {
+                isScrubbingRef.current = true;
+              }}
+              onPointerUp={() => {
+                isScrubbingRef.current = false;
+              }}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                setCurrentTime(val);
+                playerRef.current?.seekTo(val, true);
+                scheduleHide();
+              }}
+              aria-label="Seek timeline"
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-default"
+            />
+          </div>
 
-          <span className="text-xs font-medium tabular-nums w-12 text-white/80">
+          <span className="text-xs font-semibold tabular-nums min-w-[42px] text-white/85">
             {formatTime(duration)}
           </span>
 
@@ -443,7 +730,8 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
             type="button"
             onClick={toggleRotateFullscreen}
             aria-label={isFullscreen ? 'Exit fullscreen' : 'Rotate and fullscreen'}
-            className="h-10 w-10 rounded-full flex items-center justify-center hover:bg-white/15 transition-colors cursor-pointer shrink-0"
+            className="h-10 w-10 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            style={{ backgroundColor: 'rgba(255,255,255,0.16)', color: '#ffffff' }}
           >
             {isFullscreen ? <Minimize2 className="w-5 h-5" /> : <Maximize2 className="w-5 h-5" />}
           </button>
@@ -453,7 +741,7 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
       {/* Quality Selector Modal */}
       {activeMenu === 'quality' && (
         <div
-          className="absolute top-16 right-4 z-30 w-52 rounded-2xl p-2 shadow-2xl border border-white/15"
+          className="absolute top-16 right-3 sm:right-5 z-40 w-52 max-h-[70dvh] overflow-y-auto rounded-2xl p-2 shadow-2xl border border-white/15"
           style={{ backgroundColor: 'rgba(18, 20, 28, 0.96)' }}
           onClick={(e) => e.stopPropagation()}
         >
@@ -465,7 +753,7 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
               onClick={() => applyQuality(opt.id)}
               className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium hover:bg-white/10 cursor-pointer"
               style={{
-                color: quality === opt.id ? 'var(--ff-primary)' : '#ffffff',
+                color: quality === opt.id ? 'var(--ff-primary-container)' : '#ffffff',
               }}
             >
               <span>{opt.label}</span>
@@ -478,7 +766,7 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
       {/* Captions Selector Modal */}
       {activeMenu === 'captions' && (
         <div
-          className="absolute top-16 right-4 z-30 w-60 rounded-2xl p-3 shadow-2xl border border-white/15"
+          className="absolute top-16 right-3 sm:right-5 z-40 w-60 max-h-[70dvh] overflow-y-auto rounded-2xl p-3 shadow-2xl border border-white/15"
           style={{ backgroundColor: 'rgba(18, 20, 28, 0.96)' }}
           onClick={(e) => e.stopPropagation()}
         >
@@ -489,7 +777,8 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
               onClick={() => applyCaptions(false)}
               className="py-2 rounded-xl text-xs font-semibold cursor-pointer"
               style={{
-                backgroundColor: !captionsOn ? 'var(--ff-primary)' : 'rgba(255,255,255,0.1)',
+                backgroundColor: !captionsOn ? 'var(--ff-primary-container)' : 'rgba(255,255,255,0.1)',
+                color: !captionsOn ? 'var(--ff-on-primary-container)' : '#ffffff',
               }}
             >
               Off
@@ -499,7 +788,8 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
               onClick={() => applyCaptions(true)}
               className="py-2 rounded-xl text-xs font-semibold cursor-pointer"
               style={{
-                backgroundColor: captionsOn ? 'var(--ff-primary)' : 'rgba(255,255,255,0.1)',
+                backgroundColor: captionsOn ? 'var(--ff-primary-container)' : 'rgba(255,255,255,0.1)',
+                color: captionsOn ? 'var(--ff-on-primary-container)' : '#ffffff',
               }}
             >
               On
@@ -515,7 +805,7 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
                 onClick={() => applyCaptions(true, sz.id)}
                 className="w-full flex items-center justify-between px-3 py-1.5 rounded-xl text-xs font-medium hover:bg-white/10 cursor-pointer"
                 style={{
-                  color: captionsOn && captionSize === sz.id ? 'var(--ff-primary)' : '#ffffff',
+                  color: captionsOn && captionSize === sz.id ? 'var(--ff-primary-container)' : '#ffffff',
                 }}
               >
                 <span>{sz.label}</span>

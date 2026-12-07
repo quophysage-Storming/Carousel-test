@@ -5,78 +5,97 @@ import { useReduceMotion } from '../hooks/useReduceMotion';
 
 interface CarouselViewProps {
   movies: MovieItem[];
+  tabKey: string;
   onSelectMovie: (movie: MovieItem) => void;
   emptyMode?: 'history' | 'feed';
 }
 
+interface CardDomRefs {
+  button: HTMLButtonElement | null;
+  img: HTMLImageElement | null;
+}
+
 function MoviePosterCard({
   movie,
-  offset,
-  reduceMotion,
+  index,
   onSelect,
-  setCardRef,
+  shouldBlockClick,
+  registerRefs,
 }: {
   movie: MovieItem;
-  offset: number;
-  reduceMotion: boolean;
+  index: number;
   onSelect: () => void;
-  setCardRef: (el: HTMLButtonElement | null) => void;
+  shouldBlockClick: () => boolean;
+  registerRefs: (idx: number, refs: CardDomRefs) => void;
 }) {
   const [thumbMode, setThumbMode] = useState<'hq' | 'mq' | 'gradient'>('hq');
+  const btnRef = useRef<HTMLButtonElement | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
 
-  const clamped = Math.max(-1.6, Math.min(1.6, offset));
-  const absOffset = Math.abs(clamped);
-  const scale = reduceMotion ? 1 : Math.max(0.84, 1 - absOffset * 0.085);
-  const rotateY = reduceMotion ? 0 : -clamped * 15;
-  const translateY = reduceMotion ? 0 : absOffset * 10;
-  const opacity = reduceMotion ? 1 : Math.max(0.66, 1 - absOffset * 0.16);
+  useEffect(() => {
+    setThumbMode('hq');
+  }, [movie.videoId]);
+
+  useEffect(() => {
+    registerRefs(index, { button: btnRef.current, img: imgRef.current });
+    return () => registerRefs(index, { button: null, img: null });
+  }, [index, registerRefs, thumbMode]);
 
   return (
     <button
-      ref={setCardRef}
+      ref={btnRef}
       type="button"
-      onClick={onSelect}
-      className="ff-motion-card relative shrink-0 snap-center overflow-hidden rounded-[28px] text-left focus:outline-none focus-visible:ring-2 cursor-pointer group"
+      onClick={(e) => {
+        if (shouldBlockClick()) {
+          e.preventDefault();
+          return;
+        }
+        onSelect();
+      }}
+      onDragStart={(e) => e.preventDefault()}
+      className="ff-motion-card relative shrink-0 snap-center overflow-hidden rounded-[28px] text-left focus:outline-none focus-visible:ring-2 cursor-pointer group will-change-transform select-none"
       style={{
-        width: 'clamp(228px, 60vw, 292px)',
-        height: 'clamp(296px, 44vh, 368px)',
+        width: 'var(--ff-card-w)',
+        height: 'clamp(272px, 44dvh, 376px)',
         background: `linear-gradient(135deg, ${movie.startColor}, ${movie.endColor})`,
-        transform: reduceMotion
-          ? undefined
-          : `perspective(1200px) rotateY(${rotateY.toFixed(2)}deg) scale(${scale.toFixed(3)}) translateY(${translateY.toFixed(1)}px)`,
-        opacity,
-        transition: 'transform 120ms ease-out, opacity 120ms ease-out',
-        boxShadow: '0 14px 32px rgba(0, 0, 0, 0.28)',
+        transformOrigin: 'center center',
+        boxShadow: '0 16px 36px rgba(0, 0, 0, 0.30)',
       }}
       aria-label={`Watch ${movie.title}`}
     >
       {thumbMode !== 'gradient' && (
         <img
+          ref={imgRef}
           src={getThumbnailUrl(movie.videoId, thumbMode)}
           alt={movie.title}
           loading="lazy"
           decoding="async"
+          draggable={false}
+          referrerPolicy="no-referrer"
           onError={() => setThumbMode((prev) => (prev === 'hq' ? 'mq' : 'gradient'))}
-          className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+          className="absolute inset-0 h-full w-full object-cover will-change-transform pointer-events-none"
+          style={{
+            transform: 'scale(1.08)',
+          }}
         />
       )}
 
       <div
-        className="absolute inset-x-0 bottom-0 h-[56%]"
+        className="absolute inset-x-0 bottom-0 h-[58%] pointer-events-none"
         style={{
           background:
-            'linear-gradient(to top, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.56) 58%, rgba(0,0,0,0) 100%)',
+            'linear-gradient(to top, rgba(0,0,0,0.94) 0%, rgba(0,0,0,0.58) 58%, rgba(0,0,0,0) 100%)',
         }}
       />
 
       <span
-        className="absolute top-3.5 right-3.5 h-9 w-9 rounded-full flex items-center justify-center bg-black/55 backdrop-blur-sm transition-transform group-hover:scale-110"
+        className="absolute top-3.5 right-3.5 h-9 w-9 rounded-full flex items-center justify-center bg-black/55 backdrop-blur-sm transition-transform duration-200 group-hover:scale-110 pointer-events-none"
         aria-hidden="true"
       >
         <Play className="w-4 h-4 text-white fill-white ml-0.5" />
       </span>
 
-      <div className="absolute inset-x-0 bottom-0 p-4">
+      <div className="absolute inset-x-0 bottom-0 p-4 pointer-events-none">
         <h3 className="font-display text-[15px] font-bold leading-snug text-white line-clamp-2">
           {movie.title}
         </h3>
@@ -88,72 +107,239 @@ function MoviePosterCard({
   );
 }
 
-export function CarouselView({ movies, onSelectMovie, emptyMode = 'feed' }: CarouselViewProps) {
+export function CarouselView({
+  movies,
+  tabKey,
+  onSelectMovie,
+  emptyMode = 'feed',
+}: CarouselViewProps) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
-  const cardRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const reduceMotion = useReduceMotion();
-  const [offsets, setOffsets] = useState<number[]>([]);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const cardRefs = useRef<Array<CardDomRefs>>([]);
+  const activeIndexRef = useRef(0);
+  const rafRef = useRef<number | null>(null);
+  const dragStateRef = useRef({
+    active: false,
+    pointerId: -1,
+    startX: 0,
+    startScrollLeft: 0,
+    moved: false,
+  });
+  const blockNextClickRef = useRef(false);
 
-  const recalcPositions = useCallback(() => {
+  const reduceMotion = useReduceMotion();
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const registerCardRefs = useCallback((idx: number, refs: CardDomRefs) => {
+    cardRefs.current[idx] = refs;
+  }, []);
+
+  const applyVisualEffects = useCallback(() => {
+    rafRef.current = null;
     const scroller = scrollerRef.current;
     if (!scroller || movies.length === 0) return;
-    const rect = scroller.getBoundingClientRect();
-    const viewportCenter = rect.left + rect.width / 2;
 
+    const viewportCenter = scroller.scrollLeft + scroller.clientWidth / 2;
     let closestIdx = 0;
     let minDist = Number.POSITIVE_INFINITY;
-    const nextOffsets: number[] = [];
 
     for (let i = 0; i < movies.length; i++) {
-      const card = cardRefs.current[i];
-      if (!card) {
-        nextOffsets.push(i - activeIndex);
-        continue;
-      }
-      const cRect = card.getBoundingClientRect();
-      const cardCenter = cRect.left + cRect.width / 2;
+      const entry = cardRefs.current[i];
+      const btn = entry?.button;
+      if (!btn) continue;
+
+      const cardWidth = btn.offsetWidth || 260;
+      const stride = cardWidth + 16; // matches gap-4 (16px)
+      const cardCenter = btn.offsetLeft + cardWidth / 2;
       const dist = cardCenter - viewportCenter;
-      const norm = cRect.width > 0 ? dist / (cRect.width + 14) : 0;
-      nextOffsets.push(norm);
-      if (Math.abs(dist) < minDist) {
-        minDist = Math.abs(dist);
+      const absDist = Math.abs(dist);
+
+      if (absDist < minDist) {
+        minDist = absDist;
         closestIdx = i;
       }
-    }
-    setOffsets(nextOffsets);
-    setActiveIndex(closestIdx);
-  }, [movies.length, activeIndex]);
 
+      const norm = dist / stride;
+      const clamped = Math.max(-2.2, Math.min(2.2, norm));
+      const absNorm = Math.abs(clamped);
+
+      if (reduceMotion) {
+        btn.style.transform = '';
+        btn.style.opacity = '1';
+        btn.style.filter = '';
+        btn.style.zIndex = String(i === closestIdx ? 20 : 10);
+        if (entry.img) {
+          entry.img.style.transform = 'scale(1.04)';
+        }
+        continue;
+      }
+
+      // Skip expensive fractional math for far off-screen cards while keeping sane resting transform
+      if (absNorm > 2.15) {
+        btn.style.transform = `perspective(1200px) rotateY(${(clamped > 0 ? -18 : 18).toFixed(1)}deg) scale(0.84) translateY(12px)`;
+        btn.style.opacity = '0.55';
+        btn.style.filter = 'brightness(0.76)';
+        btn.style.zIndex = '1';
+        continue;
+      }
+
+      const scale = Math.max(0.84, 1 - Math.min(1.25, absNorm) * 0.115);
+      const rotateY = Math.max(-18, Math.min(18, -clamped * 14));
+      const translateY = Math.min(1.25, absNorm) * 10;
+      const opacity = Math.max(0.55, 1 - Math.min(1.4, absNorm) * 0.24);
+      const brightness = Math.max(0.76, 1 - Math.min(1.2, absNorm) * 0.18);
+      const zIndex = Math.max(1, Math.round(30 - absNorm * 10));
+
+      btn.style.transform = `perspective(1200px) rotateY(${rotateY.toFixed(2)}deg) scale(${scale.toFixed(3)}) translate3d(0, ${translateY.toFixed(1)}px, 0)`;
+      btn.style.opacity = opacity.toFixed(3);
+      btn.style.filter = `brightness(${brightness.toFixed(3)})`;
+      btn.style.zIndex = String(zIndex);
+
+      if (entry.img) {
+        const parallaxX = Math.max(-16, Math.min(16, -clamped * 14));
+        entry.img.style.transform = `translate3d(${parallaxX.toFixed(2)}px, 0, 0) scale(1.10)`;
+      }
+    }
+
+    if (closestIdx !== activeIndexRef.current) {
+      activeIndexRef.current = closestIdx;
+      setActiveIndex(closestIdx);
+    }
+  }, [movies.length, reduceMotion]);
+
+  const scheduleVisualUpdate = useCallback(() => {
+    if (rafRef.current !== null) return;
+    rafRef.current = requestAnimationFrame(applyVisualEffects);
+  }, [applyVisualEffects]);
+
+  // Reset scroll to index 0 ONLY when switching tabs (Home / Trending / History)
   useEffect(() => {
+    activeIndexRef.current = 0;
     setActiveIndex(0);
-    if (scrollerRef.current) {
-      scrollerRef.current.scrollTo({ left: 0, behavior: 'auto' });
+    const scroller = scrollerRef.current;
+    if (scroller) {
+      scroller.scrollTo({ left: 0, behavior: 'auto' });
     }
-    const id = requestAnimationFrame(recalcPositions);
-    return () => cancelAnimationFrame(id);
-  }, [movies, recalcPositions]);
+    scheduleVisualUpdate();
+  }, [tabKey, scheduleVisualUpdate]);
 
+  // Keep refs array trimmed and re-apply visual transforms whenever movie list updates
   useEffect(() => {
-    const onResize = () => recalcPositions();
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, [recalcPositions]);
+    cardRefs.current.length = movies.length;
+    scheduleVisualUpdate();
+  }, [movies, scheduleVisualUpdate]);
+
+  // Observe container resize so center padding & 3D perspective stay locked on resize/rotation
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    const ro = new ResizeObserver(() => {
+      scheduleVisualUpdate();
+    });
+    ro.observe(scroller);
+    window.addEventListener('resize', scheduleVisualUpdate);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', scheduleVisualUpdate);
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, [scheduleVisualUpdate]);
 
   const scrollToIndex = useCallback(
     (index: number) => {
+      const scroller = scrollerRef.current;
+      if (!scroller || movies.length === 0) return;
       const clampedIdx = Math.max(0, Math.min(movies.length - 1, index));
-      const card = cardRefs.current[clampedIdx];
-      if (card) {
-        card.scrollIntoView({
-          behavior: reduceMotion ? 'auto' : 'smooth',
-          inline: 'center',
-          block: 'nearest',
-        });
-      }
+      const targetBtn = cardRefs.current[clampedIdx]?.button;
+      if (!targetBtn) return;
+
+      const targetLeft =
+        targetBtn.offsetLeft + targetBtn.offsetWidth / 2 - scroller.clientWidth / 2;
+      scroller.scrollTo({
+        left: Math.max(0, targetLeft),
+        behavior: reduceMotion ? 'auto' : 'smooth',
+      });
     },
     [movies.length, reduceMotion]
   );
+
+  // Convert vertical mouse-wheel scrolling over the carousel into smooth horizontal scrolling
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      e.preventDefault();
+      scroller.scrollLeft += e.deltaY * 1.15;
+    }
+  };
+
+  // Mouse drag-to-scroll support for desktop browsers
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+
+    dragStateRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startScrollLeft: scroller.scrollLeft,
+      moved: false,
+    };
+    blockNextClickRef.current = false;
+    setIsDragging(true);
+    scroller.setPointerCapture(e.pointerId);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag.active) return;
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+
+    const dx = e.clientX - drag.startX;
+    if (Math.abs(dx) > 6) {
+      drag.moved = true;
+      blockNextClickRef.current = true;
+    }
+    scroller.scrollLeft = drag.startScrollLeft - dx;
+  };
+
+  const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag.active) return;
+    const scroller = scrollerRef.current;
+    drag.active = false;
+    setIsDragging(false);
+
+    if (scroller && scroller.hasPointerCapture(drag.pointerId)) {
+      scroller.releasePointerCapture(drag.pointerId);
+    }
+
+    if (drag.moved) {
+      // Settle smoothly to nearest centered movie card after releasing mouse drag
+      const targetIdx = activeIndexRef.current;
+      requestAnimationFrame(() => scrollToIndex(targetIdx));
+      window.setTimeout(() => {
+        blockNextClickRef.current = false;
+      }, 60);
+    } else {
+      blockNextClickRef.current = false;
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      scrollToIndex(activeIndexRef.current - 1);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      scrollToIndex(activeIndexRef.current + 1);
+    }
+  };
 
   const dotCount = Math.min(10, movies.length);
   const activeDot = useMemo(() => {
@@ -187,14 +373,25 @@ export function CarouselView({ movies, onSelectMovie, emptyMode = 'feed' }: Caro
   }
 
   return (
-    <div className="flex-1 flex flex-col justify-center min-h-0 relative select-none">
-      <div className="relative flex items-center w-full">
+    <div
+      className="flex-1 flex flex-col justify-center min-h-0 relative select-none outline-none"
+      tabIndex={0}
+      onKeyDown={handleKeyDown}
+      aria-roledescription="carousel"
+      aria-label="Featured full movies"
+    >
+      <div
+        className="relative flex items-center w-full"
+        style={{
+          ['--ff-card-w' as string]: 'clamp(228px, 60vw, 292px)',
+        }}
+      >
         <button
           type="button"
           onClick={() => scrollToIndex(activeIndex - 1)}
           disabled={activeIndex === 0}
           aria-label="Previous movie"
-          className="hidden md:flex absolute left-4 z-20 h-11 w-11 items-center justify-center rounded-full border transition-opacity disabled:opacity-25 cursor-pointer"
+          className="hidden md:flex absolute left-4 z-40 h-11 w-11 items-center justify-center rounded-full border transition-opacity disabled:opacity-25 cursor-pointer"
           style={{
             backgroundColor: 'var(--ff-surface-elevated)',
             borderColor: 'var(--ff-outline)',
@@ -206,22 +403,29 @@ export function CarouselView({ movies, onSelectMovie, emptyMode = 'feed' }: Caro
 
         <div
           ref={scrollerRef}
-          onScroll={recalcPositions}
-          className="no-scrollbar flex w-full items-center gap-4 overflow-x-auto snap-x snap-mandatory py-5"
+          onScroll={scheduleVisualUpdate}
+          onWheel={handleWheel}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={finishDrag}
+          onPointerCancel={finishDrag}
+          className={`no-scrollbar flex w-full items-center gap-4 overflow-x-auto py-8 ${
+            isDragging ? 'snap-none cursor-grabbing' : 'snap-x snap-mandatory md:cursor-grab'
+          }`}
           style={{
-            paddingInline: 'max(24px, calc(50% - clamp(114px, 30vw, 146px)))',
+            paddingInline: 'calc(50% - var(--ff-card-w) / 2)',
+            overscrollBehaviorX: 'contain',
+            WebkitOverflowScrolling: 'touch',
           }}
         >
           {movies.map((movie, idx) => (
             <MoviePosterCard
               key={movie.videoId}
               movie={movie}
-              offset={offsets[idx] ?? idx - activeIndex}
-              reduceMotion={reduceMotion}
+              index={idx}
               onSelect={() => onSelectMovie(movie)}
-              setCardRef={(el) => {
-                cardRefs.current[idx] = el;
-              }}
+              shouldBlockClick={() => blockNextClickRef.current}
+              registerRefs={registerCardRefs}
             />
           ))}
         </div>
@@ -231,7 +435,7 @@ export function CarouselView({ movies, onSelectMovie, emptyMode = 'feed' }: Caro
           onClick={() => scrollToIndex(activeIndex + 1)}
           disabled={activeIndex >= movies.length - 1}
           aria-label="Next movie"
-          className="hidden md:flex absolute right-4 z-20 h-11 w-11 items-center justify-center rounded-full border transition-opacity disabled:opacity-25 cursor-pointer"
+          className="hidden md:flex absolute right-4 z-40 h-11 w-11 items-center justify-center rounded-full border transition-opacity disabled:opacity-25 cursor-pointer"
           style={{
             backgroundColor: 'var(--ff-surface-elevated)',
             borderColor: 'var(--ff-outline)',
@@ -243,7 +447,7 @@ export function CarouselView({ movies, onSelectMovie, emptyMode = 'feed' }: Caro
       </div>
 
       {dotCount > 1 && (
-        <div className="flex items-center justify-center gap-1.5 mt-2 pb-1" aria-label="Movie position">
+        <div className="flex items-center justify-center gap-1.5 mt-1 pb-1" aria-label="Movie position">
           {Array.from({ length: dotCount }).map((_, idx) => {
             const isActive = idx === activeDot;
             const targetIdx =

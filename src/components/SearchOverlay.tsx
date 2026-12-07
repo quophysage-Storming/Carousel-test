@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Film, Search, X } from 'lucide-react';
 import { getThumbnailUrl, matchesMovieQuery, type MovieItem } from '../data/movies';
 import { M3LoadingIndicator } from './M3LoadingIndicator';
@@ -10,8 +10,14 @@ interface SearchOverlayProps {
   onSelectMovie: (movie: MovieItem) => void;
 }
 
+const SUGGESTED_QUERIES = ['Action', 'Christmas', 'Comedy', 'Sci-Fi', 'Drama', 'Western'];
+
 function SearchResultCard({ movie, onClick }: { movie: MovieItem; onClick: () => void }) {
   const [thumbMode, setThumbMode] = useState<'hq' | 'mq' | 'gradient'>('hq');
+
+  useEffect(() => {
+    setThumbMode('hq');
+  }, [movie.videoId]);
 
   return (
     <button
@@ -29,6 +35,7 @@ function SearchResultCard({ movie, onClick }: { movie: MovieItem; onClick: () =>
             src={getThumbnailUrl(movie.videoId, thumbMode)}
             alt={movie.title}
             loading="lazy"
+            referrerPolicy="no-referrer"
             onError={() => setThumbMode((prev) => (prev === 'hq' ? 'mq' : 'gradient'))}
             className="h-full w-full object-cover"
           />
@@ -52,20 +59,48 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
   const [results, setResults] = useState<MovieItem[]>([]);
   const [searching, setSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
+
   const inputRef = useRef<HTMLInputElement | null>(null);
   const requestSeqRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+  const debounceTimerRef = useRef<number | null>(null);
+  const catalogRef = useRef<MovieItem[]>(catalog);
+  catalogRef.current = catalog;
 
   useEffect(() => {
     if (open) {
-      const id = setTimeout(() => inputRef.current?.focus(), 60);
-      return () => clearTimeout(id);
+      const id = window.setTimeout(() => {
+        inputRef.current?.focus({ preventScroll: true });
+      }, 60);
+      return () => window.clearTimeout(id);
     }
+    if (debounceTimerRef.current) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    abortRef.current?.abort();
+    setSearching(false);
     return undefined;
   }, [open]);
 
-  const runSearch = async (raw: string) => {
-    const trimmed = raw.trim();
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
+  const executeRemoteSearch = useCallback(async (trimmed: string) => {
+    if (debounceTimerRef.current) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
     const seq = ++requestSeqRef.current;
+    abortRef.current?.abort();
 
     if (!trimmed) {
       setSearching(false);
@@ -74,18 +109,25 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
       return;
     }
 
-    const localMatches = catalog.filter((m) => matchesMovieQuery(trimmed, m));
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    const localMatches = catalogRef.current.filter((m) => matchesMovieQuery(trimmed, m));
     setResults(localMatches);
     setSearching(true);
     setHasSearched(true);
 
     try {
-      const res = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}`);
+      const res = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}`, {
+        signal: controller.signal,
+      });
       if (!res.ok) throw new Error('Search error');
       const data = (await res.json()) as { results?: MovieItem[] };
       if (requestSeqRef.current !== seq) return;
-      setResults(Array.isArray(data.results) ? data.results : localMatches);
-    } catch {
+      const remoteList = Array.isArray(data.results) ? data.results : [];
+      setResults(remoteList.length > 0 ? remoteList : localMatches);
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
       if (requestSeqRef.current !== seq) return;
       setResults(localMatches);
     } finally {
@@ -93,42 +135,58 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
         setSearching(false);
       }
     }
-  };
+  }, []);
 
-  useEffect(() => {
-    if (!open) return;
-    const trimmed = query.trim();
+  const handleQueryChange = (nextVal: string) => {
+    setQuery(nextVal);
+    const trimmed = nextVal.trim();
+
+    if (debounceTimerRef.current) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+
     if (!trimmed) {
       requestSeqRef.current++;
+      abortRef.current?.abort();
       setSearching(false);
       setHasSearched(false);
       setResults([]);
       return;
     }
-    const timer = setTimeout(() => {
-      void runSearch(trimmed);
+
+    // Immediate instant catalog feedback + loading indicator (prevents any blank gap while typing)
+    const instantMatches = catalogRef.current.filter((m) => matchesMovieQuery(trimmed, m));
+    setResults(instantMatches);
+    setHasSearched(true);
+    setSearching(true);
+
+    debounceTimerRef.current = window.setTimeout(() => {
+      void executeRemoteSearch(trimmed);
     }, 320);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, open]);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    void executeRemoteSearch(trimmed);
+  };
 
   if (!open) return null;
 
   return (
     <div
-      className="fixed inset-0 z-40 flex flex-col"
+      className="fixed inset-0 z-40 flex flex-col h-dvh w-full"
       style={{ backgroundColor: 'var(--ff-bg)', color: 'var(--ff-on-surface)' }}
       role="dialog"
       aria-modal="true"
       aria-label="Search movies"
     >
-      <div className="mx-auto w-full max-w-[780px] flex flex-col flex-1 min-h-0 px-2 pt-3 pb-4">
+      <div className="mx-auto w-full max-w-[780px] flex flex-col flex-1 min-h-0 px-2 sm:px-4 pt-3 pb-4">
         <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void runSearch(query);
-          }}
-          className="flex items-center h-14 px-2 rounded-[28px] border"
+          onSubmit={handleSubmit}
+          className="flex items-center h-14 px-2 rounded-[28px] border shrink-0 gap-1"
           style={{
             backgroundColor: 'var(--ff-surface-container)',
             borderColor: 'color-mix(in srgb, var(--ff-outline) 35%, transparent)',
@@ -146,11 +204,13 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
 
           <input
             ref={inputRef}
-            type="text"
+            type="search"
+            inputMode="search"
+            enterKeyHint="search"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => handleQueryChange(e.target.value)}
             placeholder="Search Here"
-            className="flex-1 min-w-0 bg-transparent px-2 text-[15px] outline-none placeholder:opacity-75"
+            className="flex-1 min-w-0 bg-transparent px-2 text-[15px] outline-none placeholder:opacity-75 [&::-webkit-search-cancel-button]:hidden"
             style={{ color: 'var(--ff-on-surface)' }}
           />
 
@@ -158,8 +218,8 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
             <button
               type="button"
               onClick={() => {
-                setQuery('');
-                inputRef.current?.focus();
+                handleQueryChange('');
+                inputRef.current?.focus({ preventScroll: true });
               }}
               aria-label="Clear search"
               className="h-10 w-10 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
@@ -168,51 +228,112 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
               <X className="w-4 h-4" />
             </button>
           )}
+
+          <button
+            type="submit"
+            aria-label="Search"
+            className="h-10 w-10 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            style={{
+              backgroundColor: 'var(--ff-primary-container)',
+              color: 'var(--ff-on-primary-container)',
+            }}
+          >
+            <Search className="w-4 h-4" />
+          </button>
         </form>
 
-        {searching && (
-          <div className="flex items-center gap-3 px-4 py-3 mt-2">
-            <M3LoadingIndicator size={40} />
+        {/* Inline compact indicator when showing instant matches while remote results load */}
+        {searching && results.length > 0 && (
+          <div className="flex items-center gap-3.5 px-3 py-3 mt-2 shrink-0">
+            <M3LoadingIndicator size={52} />
             <span className="text-sm font-medium" style={{ color: 'var(--ff-on-surface-variant)' }}>
-              Searching movies across channels...
+              Searching movies across all channels...
             </span>
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto mt-3 px-1.5 space-y-2.5">
+        <div className="flex-1 overflow-y-auto overscroll-contain mt-3 px-1.5 space-y-2.5">
           {!hasSearched && !searching && (
-            <div className="flex flex-col items-center justify-center text-center py-16 px-4">
+            <div className="flex flex-col items-center justify-center text-center py-12 px-4">
               <div
-                className="h-14 w-14 rounded-full flex items-center justify-center mb-3"
+                className="h-16 w-16 rounded-full flex items-center justify-center mb-3.5"
                 style={{
                   backgroundColor: 'var(--ff-primary-container)',
                   color: 'var(--ff-on-primary-container)',
                 }}
               >
-                <Search className="w-6 h-6" />
+                <Search className="w-7 h-7" />
               </div>
-              <p className="font-display text-base font-semibold">Search all movie channels</p>
+              <p className="font-display text-lg font-semibold">Search all movie channels</p>
+              <p className="mt-1 text-sm max-w-xs" style={{ color: 'var(--ff-on-surface-variant)' }}>
+                Type any movie title to search full-length movies across all 9 channels.
+              </p>
+
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2 max-w-sm">
+                {SUGGESTED_QUERIES.map((term) => (
+                  <button
+                    key={term}
+                    type="button"
+                    onClick={() => {
+                      setQuery(term);
+                      void executeRemoteSearch(term);
+                    }}
+                    className="px-3.5 py-2 rounded-full text-xs font-semibold transition-colors cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--ff-surface-container)',
+                      color: 'var(--ff-on-surface)',
+                      border: '1px solid color-mix(in srgb, var(--ff-outline) 32%, transparent)',
+                    }}
+                  >
+                    {term}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Prominent centered large loading indicator when awaiting remote search with no instant matches */}
+          {searching && results.length === 0 && (
+            <div className="flex flex-col items-center justify-center text-center py-10 px-4">
+              <M3LoadingIndicator size={76} />
+              <p className="mt-4 font-display text-base font-semibold">
+                Searching movies across channels...
+              </p>
               <p className="mt-1 text-sm" style={{ color: 'var(--ff-on-surface-variant)' }}>
-                Type any movie title to search across all 9 full-movie channels.
+                Checking full-length movies for &ldquo;{query.trim()}&rdquo;
               </p>
             </div>
           )}
 
           {hasSearched && !searching && results.length === 0 && (
-            <div className="flex flex-col items-center justify-center text-center py-16 px-4">
+            <div className="flex flex-col items-center justify-center text-center py-10 px-4">
               <div
-                className="h-14 w-14 rounded-full flex items-center justify-center mb-3"
+                className="h-16 w-16 rounded-full flex items-center justify-center mb-3.5"
                 style={{
                   backgroundColor: 'var(--ff-surface-container)',
                   color: 'var(--ff-primary)',
                 }}
               >
-                <Film className="w-6 h-6" />
+                <Film className="w-7 h-7" />
               </div>
               <h3 className="font-display text-lg font-bold">Movie not available</h3>
               <p className="mt-1 text-sm max-w-xs" style={{ color: 'var(--ff-on-surface-variant)' }}>
                 We searched every channel for &ldquo;{query.trim()}&rdquo; and no full movie matched.
               </p>
+              <button
+                type="button"
+                onClick={() => {
+                  handleQueryChange('');
+                  inputRef.current?.focus({ preventScroll: true });
+                }}
+                className="mt-5 px-4 py-2 rounded-full text-xs font-semibold cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--ff-primary-container)',
+                  color: 'var(--ff-on-primary-container)',
+                }}
+              >
+                Try another search
+              </button>
             </div>
           )}
 

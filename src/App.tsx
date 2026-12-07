@@ -174,9 +174,9 @@ export function App() {
         </div>
 
         {/* Adsterra Direct Link Banner */}
-        <div className="px-2 sm:px-6 mt-2.5 shrink-0">
+        <div className="px-2 sm:px-6 mt-2 shrink-0">
           <div
-            className="relative h-[84px] w-full rounded-[18px] overflow-hidden border"
+            className="relative h-[74px] sm:h-[84px] w-full rounded-[18px] overflow-hidden border"
             style={{
               backgroundColor: 'var(--ff-surface-container)',
               borderColor: 'color-mix(in srgb, var(--ff-outline) 28%, transparent)',
@@ -227,6 +227,7 @@ export function App() {
         <main className="flex-1 flex flex-col min-h-0">
           <CarouselView
             movies={displayedMovies}
+            tabKey={activeTab}
             emptyMode={activeTab === 'history' ? 'history' : 'feed'}
             onSelectMovie={handleOpenMovie}
           />
