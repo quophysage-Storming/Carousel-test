@@ -223,11 +223,19 @@ function extractVideoRenderers(html: string, ch: ChannelDef, query: string): Mov
   return results;
 }
 
+const SEARCH_CACHE_TTL_MS = 60_000;
+const searchCache = new Map<string, { results: MovieItem[]; fetchedAt: number }>();
+
 async function searchAllChannels(query: string): Promise<MovieItem[]> {
   const qTrim = query.trim();
   if (!qTrim) return [];
 
   const qLow = qTrim.toLowerCase();
+  const cached = searchCache.get(qLow);
+  if (cached && Date.now() - cached.fetchedAt < SEARCH_CACHE_TTL_MS) {
+    return cached.results;
+  }
+
   const baseCatalog = await getAllFeedMovies(false);
   const byId = new Map<string, MovieItem>();
 
@@ -240,7 +248,10 @@ async function searchAllChannels(query: string): Promise<MovieItem[]> {
   const encoded = encodeURIComponent(qTrim);
   const remotePerChannel = await Promise.all(
     CHANNELS.map(async (ch) => {
-      const html = await fetchText(`https://www.youtube.com/channel/${ch.channelId}/search?query=${encoded}`, 8000);
+      const html = await fetchText(
+        `https://www.youtube.com/channel/${ch.channelId}/search?query=${encoded}`,
+        5500
+      );
       if (!html) return [];
       return extractVideoRenderers(html, ch, qTrim);
     })
@@ -254,9 +265,15 @@ async function searchAllChannels(query: string): Promise<MovieItem[]> {
     }
   }
 
-  return Array.from(byId.values()).sort(
+  const sorted = Array.from(byId.values()).sort(
     (a, b) => scoreQueryMatch(qLow, b.title) - scoreQueryMatch(qLow, a.title)
   );
+  if (searchCache.size > 80) {
+    const firstKey = searchCache.keys().next().value;
+    if (firstKey !== undefined) searchCache.delete(firstKey);
+  }
+  searchCache.set(qLow, { results: sorted, fetchedAt: Date.now() });
+  return sorted;
 }
 
 async function startServer() {

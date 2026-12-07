@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { History, Home, Palette, Search, TrendingUp } from 'lucide-react';
+import { BannerAd } from './components/BannerAd';
 import { CarouselView } from './components/CarouselView';
 import { CinemaPlayer } from './components/CinemaPlayer';
 import { SearchOverlay } from './components/SearchOverlay';
-import { SocialAdBar } from './components/SocialAdBar';
 import { ThemeBottomSheet } from './components/ThemeBottomSheet';
 import { SEED_MOVIES, type MovieItem } from './data/movies';
 import { applyPaletteToDocument, resolvePalette, type ThemeMode } from './data/themes';
@@ -163,8 +163,8 @@ export function App() {
           </button>
         </div>
 
-        {/* Social Ad Bar */}
-        <SocialAdBar />
+        {/* Banner Ad */}
+        <BannerAd />
 
         {/* Centered 3D VisualEffect Carousel */}
         <main className="flex-1 flex flex-col min-h-0">

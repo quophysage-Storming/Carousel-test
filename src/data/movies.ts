@@ -121,12 +121,20 @@ export function isShortOrClip(linkHref?: string | null, title?: string | null): 
 
 const STOP_WORDS = new Set(['the', 'a', 'an', 'of', 'and', 'in', 'on', 'to', 'for']);
 
+function normalizeSearchText(input: string): string {
+  return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/['’`]/g, '')
+    .toLowerCase();
+}
+
 export function matchesMovieQuery(rawQuery: string, movie: MovieItem): boolean {
-  const q = rawQuery.trim().toLowerCase();
+  const q = normalizeSearchText(rawQuery.trim());
   if (!q) return true;
-  const tLow = movie.title.toLowerCase();
-  const cLow = movie.channelName.toLowerCase();
-  const hLow = movie.channelHandle.toLowerCase();
+  const tLow = normalizeSearchText(movie.title);
+  const cLow = normalizeSearchText(movie.channelName);
+  const hLow = normalizeSearchText(movie.channelHandle);
   if (tLow.includes(q) || cLow.includes(q) || hLow.includes(q)) return true;
 
   const rawTokens = q.split(/[^a-z0-9]+/).filter(Boolean);
@@ -143,11 +151,12 @@ export function matchesMovieQuery(rawQuery: string, movie: MovieItem): boolean {
 }
 
 export function scoreQueryMatch(qLow: string, title: string): number {
-  const tLow = title.toLowerCase();
-  if (tLow.includes(qLow)) return 1000;
+  const qNorm = normalizeSearchText(qLow);
+  const tNorm = normalizeSearchText(title);
+  if (tNorm.includes(qNorm)) return 1000;
   let score = 0;
-  for (const tok of qLow.split(/[^a-z0-9]+/)) {
-    if (tok && tLow.includes(tok)) score += 10;
+  for (const tok of qNorm.split(/[^a-z0-9]+/)) {
+    if (tok && tNorm.includes(tok)) score += 10;
   }
   return score;
 }
