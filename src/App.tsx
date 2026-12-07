@@ -4,7 +4,7 @@ import { CarouselView } from './components/CarouselView';
 import { CinemaPlayer } from './components/CinemaPlayer';
 import { SearchOverlay } from './components/SearchOverlay';
 import { ThemeBottomSheet } from './components/ThemeBottomSheet';
-import { ADSTERRA_DIRECT_URL, SEED_MOVIES, type MovieItem } from './data/movies';
+import { SEED_MOVIES, type MovieItem } from './data/movies';
 import { applyPaletteToDocument, resolvePalette, type ThemeMode } from './data/themes';
 
 type NavTab = 'home' | 'trending' | 'history';
@@ -131,7 +131,7 @@ export function App() {
         <header className="flex items-center justify-between px-4 sm:px-6 pt-4 pb-2.5 shrink-0">
           <div className="flex items-center gap-2.5">
             <img
-              src="/app-icon.png"
+              src="/ic_launcher.png"
               alt="Free flix icon"
               className="h-8 w-8 rounded-[9px] object-cover shrink-0"
             />
@@ -173,26 +173,28 @@ export function App() {
           </button>
         </div>
 
-        {/* Adsterra Direct Link Banner */}
-        <div className="px-2 sm:px-6 mt-2 shrink-0">
+        {/* Isolated Top Ad Banner (contained so third-party script never hijacks page clicks) */}
+        <div className="px-2 sm:px-6 mt-2 shrink-0 relative z-0">
           <div
-            className="relative h-[74px] sm:h-[84px] w-full rounded-[18px] overflow-hidden border"
+            className="relative h-[74px] sm:h-[88px] w-full rounded-[18px] overflow-hidden border"
             style={{
               backgroundColor: 'var(--ff-surface-container)',
               borderColor: 'color-mix(in srgb, var(--ff-outline) 28%, transparent)',
+              isolation: 'isolate',
+              contain: 'layout paint size',
             }}
           >
             <div className="absolute inset-0 flex items-center justify-between px-4 pointer-events-none">
               <div className="flex items-center gap-3 min-w-0">
                 <img
-                  src="/app-icon.png"
+                  src="/ic_launcher.png"
                   alt=""
                   className="h-10 w-10 rounded-xl object-cover shrink-0 opacity-90"
                 />
                 <div className="min-w-0">
-                  <p className="font-display text-sm font-semibold truncate">Free flix Partner</p>
+                  <p className="font-display text-sm font-semibold truncate">Free flix</p>
                   <p className="text-xs truncate" style={{ color: 'var(--ff-on-surface-variant)' }}>
-                    Tap to view sponsored offer
+                    Sponsored Banner
                   </p>
                 </div>
               </div>
@@ -200,23 +202,16 @@ export function App() {
 
             <iframe
               key={adRefreshTick}
-              src={`${ADSTERRA_DIRECT_URL}${ADSTERRA_DIRECT_URL.includes('?') ? '&' : '?'}r=${adRefreshTick}`}
-              title="Sponsored advertisement"
+              src={`/ad-banner.html?r=${adRefreshTick}`}
+              title="Sponsored banner"
               loading="lazy"
-              sandbox="allow-scripts allow-same-origin allow-popups"
-              className="relative z-[1] h-full w-full border-0 pointer-events-none"
-            />
-
-            <a
-              href={ADSTERRA_DIRECT_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Open advertisement in new tab"
-              className="absolute inset-0 z-[2] block"
+              referrerPolicy="no-referrer-when-downgrade"
+              sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+              className="relative z-[1] h-full w-full border-0"
             />
 
             <span
-              className="absolute top-1.5 right-2 z-[3] px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide bg-black/55 text-white pointer-events-none"
+              className="absolute top-1.5 right-2 z-[2] px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide bg-black/55 text-white pointer-events-none"
             >
               Ad
             </span>

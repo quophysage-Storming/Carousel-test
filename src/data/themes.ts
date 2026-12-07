@@ -128,4 +128,8 @@ export function applyPaletteToDocument(p: ThemePalette) {
   root.style.setProperty('--ff-on-surface', p.onSurface);
   root.style.setProperty('--ff-on-surface-variant', p.onSurfaceVariant);
   root.style.setProperty('--ff-outline', p.outline);
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) {
+    themeMeta.setAttribute('content', p.background);
+  }
 }
