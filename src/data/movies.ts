@@ -136,16 +136,62 @@ const STOP_WORDS = new Set([
   'full',
   'free',
   'watch',
+  'online',
+  'stream',
   'hd',
   '4k',
+  'part',
 ]);
 
-function normalizeSearchText(input: string): string {
+export function normalizeSearchText(input: string): string {
   return input
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    .replace(/&/g, ' and ')
     .replace(/['’`]/g, '')
     .toLowerCase();
+}
+
+export function extractCoreSearchQuery(rawQuery: string): string {
+  const norm = normalizeSearchText(rawQuery.trim());
+  const rawTokens = norm.split(/[^a-z0-9]+/).filter(Boolean);
+  const meaningful = rawTokens.filter((w) => !STOP_WORDS.has(w));
+  return (meaningful.length > 0 ? meaningful : rawTokens).join(' ').trim();
+}
+
+function withinEditDistanceOne(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i++;
+      j++;
+    } else {
+      edits++;
+      if (edits > 1) return false;
+      if (a.length > b.length) i++;
+      else if (b.length > a.length) j++;
+      else {
+        i++;
+        j++;
+      }
+    }
+  }
+  if (i < a.length || j < b.length) edits++;
+  return edits <= 1;
+}
+
+function tokenMatchesText(tok: string, normalizedText: string, words: string[]): boolean {
+  if (normalizedText.includes(tok)) return true;
+  if (tok.length >= 5) {
+    for (const w of words) {
+      if (w.length >= 4 && withinEditDistanceOne(tok, w)) return true;
+    }
+  }
+  return false;
 }
 
 export function matchesMovieQuery(rawQuery: string, movie: MovieItem): boolean {
@@ -156,14 +202,18 @@ export function matchesMovieQuery(rawQuery: string, movie: MovieItem): boolean {
   const hLow = normalizeSearchText(movie.channelHandle);
   if (tLow.includes(q) || cLow.includes(q) || hLow.includes(q)) return true;
 
+  const core = extractCoreSearchQuery(rawQuery);
+  if (core && tLow.includes(core)) return true;
+
   const rawTokens = q.split(/[^a-z0-9]+/).filter(Boolean);
   const tokens = rawTokens.filter((w) => !STOP_WORDS.has(w));
   const useTokens = tokens.length > 0 ? tokens : rawTokens;
   if (useTokens.length === 0) return false;
 
+  const titleWords = `${tLow} ${cLow}`.split(/[^a-z0-9]+/).filter(Boolean);
   let hits = 0;
   for (const tok of useTokens) {
-    if (tLow.includes(tok) || cLow.includes(tok)) hits++;
+    if (tokenMatchesText(tok, `${tLow} ${cLow}`, titleWords)) hits++;
   }
   if (useTokens.length <= 2) return hits === useTokens.length;
   return hits >= Math.ceil(useTokens.length * 0.7);
@@ -176,17 +226,36 @@ export function matchesMovieQueryRelaxed(rawQuery: string, movie: MovieItem): bo
   const rawTokens = q.split(/[^a-z0-9]+/).filter(Boolean);
   const tokens = rawTokens.filter((w) => !STOP_WORDS.has(w) && w.length >= 3);
   if (tokens.length === 0) return false;
-  return tokens.some((tok) => tLow.includes(tok));
+  const titleWords = tLow.split(/[^a-z0-9]+/).filter(Boolean);
+  return tokens.some((tok) => tokenMatchesText(tok, tLow, titleWords));
+}
+
+export function matchesTextTokens(rawQuery: string, text?: string | null): boolean {
+  if (!text) return false;
+  const q = normalizeSearchText(rawQuery.trim());
+  if (!q) return false;
+  const norm = normalizeSearchText(text);
+  const core = extractCoreSearchQuery(rawQuery);
+  if (norm.includes(q) || (core && norm.includes(core))) return true;
+  const rawTokens = q.split(/[^a-z0-9]+/).filter(Boolean);
+  const tokens = rawTokens.filter((w) => !STOP_WORDS.has(w) && w.length >= 3);
+  if (tokens.length === 0) return false;
+  const words = norm.split(/[^a-z0-9]+/).filter(Boolean);
+  return tokens.some((tok) => tokenMatchesText(tok, norm, words));
 }
 
 export function scoreQueryMatch(qLow: string, title: string): number {
   const qNorm = normalizeSearchText(qLow);
+  const core = extractCoreSearchQuery(qLow);
   const tNorm = normalizeSearchText(title);
   if (tNorm.includes(qNorm)) return 1000;
+  if (core && tNorm.includes(core)) return 900;
   let score = 0;
+  const words = tNorm.split(/[^a-z0-9]+/).filter(Boolean);
   for (const tok of qNorm.split(/[^a-z0-9]+/)) {
-    if (tok && !STOP_WORDS.has(tok) && tNorm.includes(tok)) score += 20;
-    else if (tok && tNorm.includes(tok)) score += 5;
+    if (!tok) continue;
+    if (!STOP_WORDS.has(tok) && tokenMatchesText(tok, tNorm, words)) score += 25;
+    else if (tNorm.includes(tok)) score += 5;
   }
   return score;
 }

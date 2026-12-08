@@ -59,11 +59,13 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
   const [results, setResults] = useState<MovieItem[]>([]);
   const [searching, setSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
+  const [searchError, setSearchError] = useState(false);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const requestSeqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const debounceTimerRef = useRef<number | null>(null);
+  const inFlightQueryRef = useRef('');
   const catalogRef = useRef<MovieItem[]>(catalog);
   catalogRef.current = catalog;
 
@@ -78,6 +80,7 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
       window.clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
     }
+    inFlightQueryRef.current = '';
     abortRef.current?.abort();
     setSearching(false);
     return undefined;
@@ -103,35 +106,69 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
     abortRef.current?.abort();
 
     if (!trimmed) {
+      inFlightQueryRef.current = '';
       setSearching(false);
       setHasSearched(false);
+      setSearchError(false);
       setResults([]);
       return;
     }
 
     const controller = new AbortController();
     abortRef.current = controller;
+    inFlightQueryRef.current = trimmed.toLowerCase();
 
     const localMatches = catalogRef.current.filter((m) => matchesMovieQuery(trimmed, m));
     setResults(localMatches);
     setSearching(true);
     setHasSearched(true);
+    setSearchError(false);
+
+    const fetchWithRetry = async (attempt: number): Promise<MovieItem[]> => {
+      try {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error('Search error');
+        const data = (await res.json()) as { results?: MovieItem[] };
+        return Array.isArray(data.results) ? data.results : [];
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') throw err;
+        if (attempt < 1 && !controller.signal.aborted) {
+          await new Promise((r) => window.setTimeout(r, 250));
+          return fetchWithRetry(attempt + 1);
+        }
+        throw err;
+      }
+    };
 
     try {
-      const res = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}`, {
-        signal: controller.signal,
-      });
-      if (!res.ok) throw new Error('Search error');
-      const data = (await res.json()) as { results?: MovieItem[] };
+      const remoteList = await fetchWithRetry(0);
       if (requestSeqRef.current !== seq) return;
-      const remoteList = Array.isArray(data.results) ? data.results : [];
-      setResults(remoteList.length > 0 ? remoteList : localMatches);
+      const merged: MovieItem[] = [];
+      const seen = new Set<string>();
+      for (const item of remoteList) {
+        if (item?.videoId && !seen.has(item.videoId)) {
+          seen.add(item.videoId);
+          merged.push(item);
+        }
+      }
+      for (const item of localMatches) {
+        if (item?.videoId && !seen.has(item.videoId)) {
+          seen.add(item.videoId);
+          merged.push(item);
+        }
+      }
+      setResults(merged);
+      setSearchError(false);
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
       if (requestSeqRef.current !== seq) return;
       setResults(localMatches);
+      if (localMatches.length === 0) setSearchError(true);
     } finally {
       if (requestSeqRef.current === seq) {
+        inFlightQueryRef.current = '';
         setSearching(false);
       }
     }
@@ -148,9 +185,11 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
 
     if (!trimmed) {
       requestSeqRef.current++;
+      inFlightQueryRef.current = '';
       abortRef.current?.abort();
       setSearching(false);
       setHasSearched(false);
+      setSearchError(false);
       setResults([]);
       return;
     }
@@ -159,17 +198,22 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
     const instantMatches = catalogRef.current.filter((m) => matchesMovieQuery(trimmed, m));
     setResults(instantMatches);
     setHasSearched(true);
+    setSearchError(false);
     setSearching(true);
 
     debounceTimerRef.current = window.setTimeout(() => {
       void executeRemoteSearch(trimmed);
-    }, 320);
+    }, 280);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = query.trim();
     if (!trimmed) return;
+    inputRef.current?.blur();
+    if (searching && inFlightQueryRef.current === trimmed.toLowerCase()) {
+      return;
+    }
     void executeRemoteSearch(trimmed);
   };
 
@@ -322,15 +366,23 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
               >
                 <Film className="w-7 h-7" />
               </div>
-              <h3 className="font-display text-lg font-bold">Movie not available</h3>
+              <h3 className="font-display text-lg font-bold">
+                {searchError ? 'Search temporarily unavailable' : 'Movie not available'}
+              </h3>
               <p className="mt-1 text-sm max-w-xs" style={{ color: 'var(--ff-on-surface-variant)' }}>
-                We searched every channel for &ldquo;{query.trim()}&rdquo; and no full movie matched.
+                {searchError
+                  ? 'Please check your connection and tap Retry to search across all channels.'
+                  : `We searched every channel for “${query.trim()}” and no full movie matched.`}
               </p>
               <button
                 type="button"
                 onClick={() => {
-                  handleQueryChange('');
-                  inputRef.current?.focus({ preventScroll: true });
+                  if (searchError && query.trim()) {
+                    void executeRemoteSearch(query.trim());
+                  } else {
+                    handleQueryChange('');
+                    inputRef.current?.focus({ preventScroll: true });
+                  }
                 }}
                 className="mt-5 px-4 py-2 rounded-full text-xs font-semibold cursor-pointer"
                 style={{
@@ -338,7 +390,7 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
                   color: 'var(--ff-on-primary-container)',
                 }}
               >
-                Try another search
+                {searchError ? 'Retry search' : 'Try another search'}
               </button>
             </div>
           )}
