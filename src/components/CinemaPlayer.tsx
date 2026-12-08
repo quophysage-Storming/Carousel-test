@@ -564,6 +564,13 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
     [movie]
   );
 
+  const visibleQualityOptions = useMemo(() => {
+    if (availableLevels.length === 0) return QUALITY_OPTIONS;
+    const availSet = new Set(availableLevels);
+    const filtered = QUALITY_OPTIONS.filter((opt) => opt.id === 'default' || availSet.has(opt.id));
+    return filtered.length > 1 ? filtered : QUALITY_OPTIONS;
+  }, [availableLevels]);
+
   if (!movie) return null;
 
   const progressPct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
@@ -644,13 +651,6 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
       scheduleHide();
     }
   };
-
-  const visibleQualityOptions = useMemo(() => {
-    if (availableLevels.length === 0) return QUALITY_OPTIONS;
-    const availSet = new Set(availableLevels);
-    const filtered = QUALITY_OPTIONS.filter((opt) => opt.id === 'default' || availSet.has(opt.id));
-    return filtered.length > 1 ? filtered : QUALITY_OPTIONS;
-  }, [availableLevels]);
 
   const activeQualityLabel =
     quality === 'default'
