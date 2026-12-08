@@ -26,8 +26,18 @@ function readStoredHistory(): MovieItem[] {
   }
 }
 
+function shuffleMoviesList(list: MovieItem[]): MovieItem[] {
+  const copy = [...list];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
 export function App() {
-  const [movies, setMovies] = useState<MovieItem[]>(SEED_MOVIES);
+  const [movies, setMovies] = useState<MovieItem[]>(() => shuffleMoviesList(SEED_MOVIES));
+  const [trendingSeed] = useState<number>(() => Math.random());
   const [history, setHistory] = useState<MovieItem[]>(readStoredHistory);
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -64,7 +74,7 @@ export function App() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/movies')
+    fetch(`/api/movies?t=${Date.now()}`, { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { movies?: MovieItem[] } | null) => {
         if (!cancelled && data?.movies && data.movies.length > 0) {
@@ -97,10 +107,13 @@ export function App() {
     if (activeTab === 'history') return history;
     if (activeTab === 'trending') {
       if (movies.length <= 3) return movies;
-      return [...movies.slice(3), ...movies.slice(0, 3)];
+      // Deterministically interleave/reverse slice for a distinct Trending carousel
+      const pivot = Math.max(1, Math.floor(trendingSeed * movies.length));
+      const rotated = [...movies.slice(pivot), ...movies.slice(0, pivot)];
+      return rotated.reverse();
     }
     return movies;
-  }, [activeTab, history, movies]);
+  }, [activeTab, history, movies, trendingSeed]);
 
   const navItems: Array<{ id: NavTab; label: string; icon: typeof Home; radiusClass: string }> = [
     { id: 'home', label: 'Home', icon: Home, radiusClass: 'rounded-l-[24px] rounded-r-[10px]' },

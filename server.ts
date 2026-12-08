@@ -2,6 +2,7 @@ import express from 'express';
 import path from 'path';
 import {
   CHANNELS,
+  MIN_MOVIE_DURATION_SECONDS,
   SEED_MOVIES,
   extractCoreSearchQuery,
   isShortOrClip,
@@ -14,7 +15,7 @@ import {
 } from './src/data/movies.ts';
 
 const PORT = 3000;
-const FEED_CACHE_TTL_MS = 120_000;
+const FEED_CACHE_TTL_MS = 180_000;
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const YT_CONSENT_COOKIE =
@@ -85,17 +86,227 @@ async function fetchText(url: string, timeoutMs = 6500): Promise<string | null> 
   }
 }
 
+function extractBalancedJson(src: string, marker: string, startIdx: number): { json: string; nextIdx: number } | null {
+  const pos = src.indexOf(marker, startIdx);
+  if (pos === -1) return null;
+  const objStart = pos + marker.length - 1;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let end = -1;
+
+  for (let i = objStart; i < src.length; i++) {
+    const c = src[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (c === '\\') {
+        escaped = true;
+      } else if (c === '"') {
+        inString = false;
+      }
+    } else {
+      if (c === '"') {
+        inString = true;
+      } else if (c === '{') {
+        depth++;
+      } else if (c === '}') {
+        depth--;
+        if (depth === 0) {
+          end = i;
+          break;
+        }
+      }
+    }
+  }
+  if (end === -1) return null;
+  return { json: src.slice(objStart, end + 1), nextIdx: end + 1 };
+}
+
+function extractLongFormVideosFromHtml(html: string, ch: ChannelDef): MovieItem[] {
+  const out: MovieItem[] = [];
+  const seen = new Set<string>();
+
+  // 1. Parse YouTube 2025/2026 /videos lockupViewModel blocks
+  let idx = 0;
+  while (idx < html.length) {
+    const found = extractBalancedJson(html, '"lockupViewModel":{', idx);
+    if (!found) break;
+    idx = found.nextIdx;
+    try {
+      const lk = JSON.parse(found.json) as {
+        contentId?: string;
+        contentType?: string;
+        metadata?: {
+          lockupMetadataViewModel?: {
+            title?: { content?: string };
+          };
+        };
+        contentImage?: {
+          thumbnailViewModel?: {
+            overlays?: Array<{
+              thumbnailBottomOverlayViewModel?: {
+                badges?: Array<{
+                  thumbnailBadgeViewModel?: { text?: string; badgeStyle?: string };
+                }>;
+              };
+            }>;
+          };
+        };
+      };
+      const videoId = (lk.contentId || '').trim();
+      if (!videoId || seen.has(videoId)) continue;
+      if (lk.contentType && lk.contentType !== 'LOCKUP_CONTENT_TYPE_VIDEO') continue;
+
+      const title = (lk.metadata?.lockupMetadataViewModel?.title?.content || '').trim();
+      if (!title || isShortOrClip('', title)) continue;
+
+      const badges =
+        lk.contentImage?.thumbnailViewModel?.overlays?.flatMap(
+          (o) => o?.thumbnailBottomOverlayViewModel?.badges || []
+        ) || [];
+      const durText =
+        badges.find((b) => /\d+:\d+/.test(b?.thumbnailBadgeViewModel?.text || ''))
+          ?.thumbnailBadgeViewModel?.text?.trim() || '';
+      const isShortBadge = badges.some((b) =>
+        /short|live|upcoming|premiere/i.test(b?.thumbnailBadgeViewModel?.text || b?.thumbnailBadgeViewModel?.badgeStyle || '')
+      );
+      if (isShortBadge || !durText) continue;
+
+      const secs = parseDurationSeconds(durText);
+      if (secs < MIN_MOVIE_DURATION_SECONDS) continue; // strict >= 1 hour
+
+      seen.add(videoId);
+      out.push({
+        videoId,
+        title,
+        channelName: ch.name,
+        channelHandle: ch.handle,
+        startColor: ch.c1,
+        endColor: ch.c2,
+        durationLabel: durText,
+      });
+    } catch {
+      // Ignore malformed chunk
+    }
+  }
+
+  // 2. Fallback: parse gridVideoRenderer / videoRenderer blocks if present
+  for (const marker of ['"gridVideoRenderer":{', '"videoRenderer":{']) {
+    let vIdx = 0;
+    while (vIdx < html.length) {
+      const found = extractBalancedJson(html, marker, vIdx);
+      if (!found) break;
+      vIdx = found.nextIdx;
+      try {
+        const vr = JSON.parse(found.json) as {
+          videoId?: string;
+          upcomingEventData?: unknown;
+          title?: { runs?: Array<{ text?: string }>; simpleText?: string };
+          lengthText?: { simpleText?: string };
+          thumbnailOverlays?: Array<{
+            thumbnailOverlayTimeStatusRenderer?: { text?: { simpleText?: string } };
+          }>;
+          navigationEndpoint?: { commandMetadata?: { webCommandMetadata?: { url?: string } } };
+        };
+        const videoId = (vr.videoId || '').trim();
+        if (!videoId || vr.upcomingEventData || seen.has(videoId)) continue;
+        const navUrl = vr.navigationEndpoint?.commandMetadata?.webCommandMetadata?.url || '';
+        const title = (vr.title?.runs?.map((r) => r.text || '').join('') || vr.title?.simpleText || '').trim();
+        if (!title || isShortOrClip(navUrl, title)) continue;
+
+        const overlayDur =
+          vr.thumbnailOverlays?.find((o) => o?.thumbnailOverlayTimeStatusRenderer?.text?.simpleText)
+            ?.thumbnailOverlayTimeStatusRenderer?.text?.simpleText || '';
+        const durText = (vr.lengthText?.simpleText || overlayDur).trim();
+        const secs = parseDurationSeconds(durText);
+        if (secs < MIN_MOVIE_DURATION_SECONDS) continue;
+
+        seen.add(videoId);
+        out.push({
+          videoId,
+          title,
+          channelName: ch.name,
+          channelHandle: ch.handle,
+          startColor: ch.c1,
+          endColor: ch.c2,
+          durationLabel: durText,
+        });
+      } catch {
+        // Ignore malformed chunk
+      }
+    }
+  }
+
+  return out;
+}
+
 async function fetchChannelFeed(ch: ChannelDef): Promise<MovieItem[]> {
+  const [latestHtml, popularHtml] = await Promise.all([
+    fetchText(`https://www.youtube.com/channel/${ch.channelId}/videos`, 4500),
+    fetchText(`https://www.youtube.com/channel/${ch.channelId}/videos?view=0&sort=p`, 4500),
+  ]);
+
+  const merged = new Map<string, MovieItem>();
+  for (const html of [latestHtml, popularHtml]) {
+    if (!html) continue;
+    for (const item of extractLongFormVideosFromHtml(html, ch)) {
+      if (!merged.has(item.videoId)) merged.set(item.videoId, item);
+    }
+  }
+
+  if (merged.size > 0) {
+    return Array.from(merged.values());
+  }
+
+  // Fallback RSS if /videos HTML fails (only add items matching our verified seed or non-short titles)
   const uploadsPlaylist = ch.channelId.startsWith('UC') ? 'UULF' + ch.channelId.slice(2) : '';
   if (uploadsPlaylist) {
-    const xml = await fetchText(`https://www.youtube.com/feeds/videos.xml?playlist_id=${uploadsPlaylist}`);
+    const xml = await fetchText(`https://www.youtube.com/feeds/videos.xml?playlist_id=${uploadsPlaylist}`, 4000);
     if (xml) {
       const parsed = parseFeedXml(xml, ch);
       if (parsed.length > 0) return parsed;
     }
   }
-  const fallbackXml = await fetchText(`https://www.youtube.com/feeds/videos.xml?channel_id=${ch.channelId}`);
-  return fallbackXml ? parseFeedXml(fallbackXml, ch) : [];
+  return [];
+}
+
+function shuffleInPlace<T>(arr: T[]): T[] {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function pickFreshCarouselSelection(pool: MovieItem[], maxCount = 54): MovieItem[] {
+  const byChannel = new Map<string, MovieItem[]>();
+  for (const item of pool) {
+    const list = byChannel.get(item.channelHandle) || [];
+    list.push(item);
+    byChannel.set(item.channelHandle, list);
+  }
+  for (const list of byChannel.values()) {
+    shuffleInPlace(list);
+  }
+
+  const channelKeys = shuffleInPlace(Array.from(byChannel.keys()));
+  const selected: MovieItem[] = [];
+  let round = 0;
+  while (selected.length < maxCount) {
+    let addedInRound = false;
+    for (const key of channelKeys) {
+      const list = byChannel.get(key);
+      if (list && round < list.length) {
+        selected.push(list[round]);
+        addedInRound = true;
+        if (selected.length >= maxCount) break;
+      }
+    }
+    if (!addedInRound) break;
+    round++;
+  }
+  return shuffleInPlace(selected);
 }
 
 async function getAllFeedMovies(forceRefresh = false): Promise<MovieItem[]> {
@@ -104,10 +315,10 @@ async function getAllFeedMovies(forceRefresh = false): Promise<MovieItem[]> {
     return feedCache.movies;
   }
 
-  const perChannel = await Promise.all(CHANNELS.map((ch) => fetchChannelFeed(ch)));
+  const settled = await Promise.allSettled(CHANNELS.map((ch) => fetchChannelFeed(ch)));
+  const perChannel = settled.map((r) => (r.status === 'fulfilled' ? r.value : []));
   const merged = new Map<string, MovieItem>();
 
-  // Interleave channel items cleanly so carousel feels varied across all 9 channels
   const maxLen = Math.max(0, ...perChannel.map((list) => list.length));
   for (let i = 0; i < maxLen; i++) {
     for (const list of perChannel) {
@@ -276,8 +487,7 @@ function extractVideoRenderers(
             durationLabel = formatSecondsCompact(secs);
           }
         }
-        if (secs > 0 && secs < 900) continue; // exclude < 15min clips/trailers
-        if (!durationLabel && secs <= 0) continue; // exclude streams/upcoming without duration
+        if (secs < MIN_MOVIE_DURATION_SECONDS) continue; // strictly require >= 1 hour (3600s), exclude all shorts/clips/episodes
 
         const descRuns = vr.descriptionSnippet?.runs?.map((r) => r.text || '').join('') || '';
         const detailRuns =
@@ -300,8 +510,8 @@ function extractVideoRenderers(
           strict.push(candidate);
         } else if (matchesMovieQueryRelaxed(query, candidate) || matchesTextTokens(query, metaText)) {
           meta.push(candidate);
-        } else if (!hasExplicitNoResults && secs >= 2400) {
-          // YouTube's channel search confirmed a relevant >=40m full-movie hit via cast/tags/captions
+        } else if (!hasExplicitNoResults) {
+          // YouTube's channel search confirmed a relevant >=1h movie hit via cast/tags/captions
           channelRelevant.push(candidate);
         }
       } catch {
@@ -323,12 +533,12 @@ async function fetchSingleChannelSearch(
   const encoded = encodeURIComponent(searchQuery);
   let html = await fetchText(
     `https://www.youtube.com/channel/${ch.channelId}/search?query=${encoded}`,
-    5000
+    3800
   );
   if (!html) {
     html = await fetchText(
       `https://www.youtube.com/${ch.handle}/search?query=${encoded}`,
-      4500
+      3500
     );
   }
   if (!html) return { strict: [], meta: [], channelRelevant: [] };
@@ -431,10 +641,11 @@ async function startServer() {
   app.get('/api/movies', async (req, res) => {
     const refresh = req.query.refresh === '1';
     try {
-      const movies = await getAllFeedMovies(refresh);
+      const pool = await getAllFeedMovies(refresh);
+      const movies = pickFreshCarouselSelection(pool, 54);
       res.json({ movies });
     } catch {
-      res.json({ movies: SEED_MOVIES });
+      res.json({ movies: pickFreshCarouselSelection([...SEED_MOVIES], 48) });
     }
   });
 
@@ -470,6 +681,8 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Free flix server listening on http://0.0.0.0:${PORT}`);
+    // Pre-warm rich >=1h catalog across all 9 channels for instant search & home feeds
+    void getAllFeedMovies(true);
   });
 }
 

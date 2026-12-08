@@ -90,6 +90,8 @@ export const SEED_MOVIES: MovieItem[] = [
   { videoId: 'RFojHz8EXuA', title: 'MABUSUA YI - English Subtitled Twi Movie', channelName: 'TRENDING TWI MOVIES', channelHandle: '@trendingtwimovies', startColor: '#AF52DE', endColor: '#FF2D55' },
 ];
 
+export const MIN_MOVIE_DURATION_SECONDS = 3600;
+
 export function getThumbnailUrl(videoId: string, quality: 'hq' | 'mq' = 'hq'): string {
   return `https://i.ytimg.com/vi/${videoId}/${quality}default.jpg`;
 }
@@ -98,7 +100,7 @@ export function isShortOrClip(linkHref?: string | null, title?: string | null): 
   if (linkHref && linkHref.toLowerCase().includes('/shorts/')) return true;
   if (!title) return true;
   const t = title.toLowerCase();
-  return (
+  if (
     t.includes('#short') ||
     t.includes('#shorts') ||
     t.includes('#reel') ||
@@ -116,7 +118,12 @@ export function isShortOrClip(linkHref?: string | null, title?: string | null): 
     t.endsWith(' trailer') ||
     t.includes('behind the scenes') ||
     t.includes('premieres in')
-  );
+  ) {
+    return true;
+  }
+  // Exclude short episodic TV snippets
+  if (/\bs\d{1,2}\s*e\d{1,2}\b/i.test(title)) return true;
+  return false;
 }
 
 const STOP_WORDS = new Set([

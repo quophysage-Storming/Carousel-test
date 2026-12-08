@@ -170,6 +170,8 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
       if (requestSeqRef.current === seq) {
         inFlightQueryRef.current = '';
         setSearching(false);
+        // Hide keyboard when search completes so full result list stays visible until user taps input again
+        inputRef.current?.blur();
       }
     }
   }, []);
@@ -203,7 +205,7 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
 
     debounceTimerRef.current = window.setTimeout(() => {
       void executeRemoteSearch(trimmed);
-    }, 280);
+    }, 220);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -302,7 +304,15 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto overscroll-contain mt-3 px-1.5 space-y-2.5">
+        <div
+          className="flex-1 overflow-y-auto overscroll-contain mt-3 px-1.5 space-y-2.5"
+          onTouchStart={() => inputRef.current?.blur()}
+          onScroll={() => {
+            if (document.activeElement === inputRef.current) {
+              inputRef.current?.blur();
+            }
+          }}
+        >
           {!hasSearched && !searching && (
             <div className="flex flex-col items-center justify-center text-center py-12 px-4">
               <div
