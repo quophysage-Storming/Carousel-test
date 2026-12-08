@@ -56,7 +56,7 @@ function MoviePosterCard({
       className="ff-motion-card relative shrink-0 snap-center overflow-hidden rounded-[28px] text-left focus:outline-none focus-visible:ring-2 cursor-pointer group will-change-transform select-none"
       style={{
         width: 'var(--ff-card-w)',
-        height: 'clamp(260px, calc(100dvh - 356px), 440px)',
+        height: 'clamp(272px, 44dvh, 376px)',
         background: `linear-gradient(135deg, ${movie.startColor}, ${movie.endColor})`,
         transformOrigin: 'center center',
         boxShadow: '0 16px 36px rgba(0, 0, 0, 0.30)',
@@ -383,7 +383,7 @@ export function CarouselView({
       <div
         className="relative flex items-center w-full"
         style={{
-          ['--ff-card-w' as string]: 'clamp(192px, 64vw, 316px)',
+          ['--ff-card-w' as string]: 'clamp(228px, 60vw, 292px)',
         }}
       >
         <button
@@ -409,13 +409,12 @@ export function CarouselView({
           onPointerMove={handlePointerMove}
           onPointerUp={finishDrag}
           onPointerCancel={finishDrag}
-          className={`no-scrollbar flex w-full items-center gap-4 overflow-x-auto py-4 ${
+          className={`no-scrollbar flex w-full items-center gap-4 overflow-x-auto py-8 ${
             isDragging ? 'snap-none cursor-grabbing' : 'snap-x snap-mandatory md:cursor-grab'
           }`}
           style={{
             paddingInline: 'calc(50% - var(--ff-card-w) / 2)',
             overscrollBehaviorX: 'contain',
-            touchAction: 'pan-x pan-y',
             WebkitOverflowScrolling: 'touch',
           }}
         >
