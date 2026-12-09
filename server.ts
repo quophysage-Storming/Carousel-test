@@ -17,6 +17,11 @@ import {
   type ChannelDef,
   type MovieItem,
 } from './src/data/movies.ts';
+import {
+  buildRobotsTxt,
+  buildSitemapXml,
+  injectSeoIntoHtml,
+} from './src/data/seo.ts';
 
 const PORT = 3000;
 const FEED_CACHE_TTL_MS = 180_000;
@@ -644,11 +649,37 @@ async function searchAllChannels(query: string): Promise<MovieItem[]> {
   return filtered;
 }
 
+function getRequestOrigin(req: express.Request): string {
+  if (process.env.APP_URL) {
+    return process.env.APP_URL.replace(/\/+$/, '');
+  }
+  const fwdProto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim();
+  const proto = fwdProto || req.protocol || 'https';
+  const fwdHost = (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim();
+  const host = fwdHost || req.get('host') || `localhost:${PORT}`;
+  return `${proto}://${host}`.replace(/\/+$/, '');
+}
+
+const STATIC_EXT_RE = /\.(?:js|css|json|xml|txt|png|jpe?g|webp|svg|ico|woff2?|map|swb|tsx?|mjs|cjs)$/i;
+
 async function startServer() {
   const app = express();
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
+  });
+
+  app.get('/robots.txt', (req, res) => {
+    res.type('text/plain; charset=utf-8').send(buildRobotsTxt(getRequestOrigin(req)));
+  });
+
+  app.get('/sitemap.xml', (_req, res) => {
+    const origin = getRequestOrigin(_req);
+    const pool = feedCache.movies.length > 0 ? feedCache.movies : SEED_MOVIES;
+    res
+      .type('application/xml; charset=utf-8')
+      .set('Cache-Control', 'public, max-age=3600')
+      .send(buildSitemapXml(origin, pool));
   });
 
   app.get('/api/movies', async (req, res) => {
@@ -684,12 +715,41 @@ async function startServer() {
       server: { middlewareMode: true, hmr: false },
       appType: 'spa',
     });
+
+    app.use(async (req, res, next) => {
+      if (
+        req.method !== 'GET' ||
+        req.path.startsWith('/api/') ||
+        req.path.startsWith('/@') ||
+        req.path.startsWith('/src/') ||
+        req.path.startsWith('/node_modules/') ||
+        STATIC_EXT_RE.test(req.path) ||
+        !req.accepts('html')
+      ) {
+        return next();
+      }
+      try {
+        const rawHtml = fs.readFileSync(path.resolve('index.html'), 'utf8');
+        const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+        const pool = feedCache.movies.length > 0 ? feedCache.movies : SEED_MOVIES;
+        const seoHtml = injectSeoIntoHtml(rawHtml, req.path, getRequestOrigin(req), pool, q);
+        const transformed = await vite.transformIndexHtml(req.originalUrl, seoHtml);
+        res.status(200).set('Content-Type', 'text/html; charset=utf-8').send(transformed);
+      } catch (err) {
+        next(err);
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve('dist');
-    app.use(express.static(distDir));
-    app.get('/{*splat}', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    const distTemplate = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
+    app.use(express.static(distDir, { index: false }));
+    app.get('/{*splat}', (req, res) => {
+      const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+      const pool = feedCache.movies.length > 0 ? feedCache.movies : SEED_MOVIES;
+      const seoHtml = injectSeoIntoHtml(distTemplate, req.path, getRequestOrigin(req), pool, q);
+      res.status(200).set('Content-Type', 'text/html; charset=utf-8').send(seoHtml);
     });
   }
 

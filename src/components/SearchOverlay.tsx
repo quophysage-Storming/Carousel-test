@@ -38,6 +38,7 @@ async function loadFullChannelCatalog(): Promise<MovieItem[]> {
 
 interface SearchOverlayProps {
   open: boolean;
+  initialQuery?: string;
   catalog: MovieItem[];
   restrictedIds?: Set<string>;
   onClose: () => void;
@@ -90,6 +91,7 @@ function SearchResultCard({ movie, onClick }: { movie: MovieItem; onClick: () =>
 
 export function SearchOverlay({
   open,
+  initialQuery,
   catalog,
   restrictedIds,
   onClose,
@@ -268,6 +270,16 @@ export function SearchOverlay({
       }
     }
   }, []);
+
+  const consumedInitialRef = useRef('');
+  useEffect(() => {
+    const trimmed = (initialQuery || '').trim();
+    if (open && trimmed && consumedInitialRef.current !== trimmed) {
+      consumedInitialRef.current = trimmed;
+      setQuery(trimmed);
+      void executeRemoteSearch(trimmed);
+    }
+  }, [open, initialQuery, executeRemoteSearch]);
 
   const handleQueryChange = (nextVal: string) => {
     setQuery(nextVal);
