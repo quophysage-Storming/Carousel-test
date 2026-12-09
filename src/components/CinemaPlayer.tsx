@@ -12,10 +12,19 @@ import {
   Settings,
   Subtitles,
 } from 'lucide-react';
-import { getThumbnailUrl, type MovieItem } from '../data/movies';
+import {
+  getThumbnailUrl,
+  isValidFullLengthMovie,
+  type MovieItem,
+} from '../data/movies';
 
 interface CinemaPlayerProps {
   movie: MovieItem | null;
+  queue?: MovieItem[];
+  catalog?: MovieItem[];
+  restrictedIds?: Set<string>;
+  onSelectMovie?: (movie: MovieItem) => void;
+  onMarkRestricted?: (videoId: string) => void;
   onClose: () => void;
 }
 
@@ -48,6 +57,7 @@ declare global {
       Player: new (
         el: HTMLElement | string,
         opts: {
+          host?: string;
           width?: string | number;
           height?: string | number;
           videoId: string;
@@ -188,7 +198,15 @@ function loadYouTubeApi(): Promise<void> {
   return ytApiPromise;
 }
 
-export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
+export function CinemaPlayer({
+  movie,
+  queue = [],
+  catalog = [],
+  restrictedIds,
+  onSelectMovie,
+  onMarkRestricted,
+  onClose,
+}: CinemaPlayerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayerInstance | null>(null);
@@ -198,6 +216,9 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
   const activeMenuRef = useRef<'none' | 'quality' | 'captions'>('none');
   const prevMovieIdRef = useRef<string>('');
   const resumeAtRef = useRef<number>(0);
+  const nocookieTriedForIdRef = useRef<Set<string>>(new Set());
+  const failedInSessionRef = useRef<Set<string>>(new Set());
+  const autoSkipCountRef = useRef(0);
 
   const [controlsVisible, setControlsVisible] = useState(true);
   const [playerReady, setPlayerReady] = useState(false);
@@ -214,6 +235,7 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
   const [isLandscape, setIsLandscape] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth > window.innerHeight : false
   );
+  const [hostMode, setHostMode] = useState<'standard' | 'nocookie'>('standard');
   const [embedError, setEmbedError] = useState<string | null>(null);
   const [retrySeed, setRetrySeed] = useState(0);
   const [posterMode, setPosterMode] = useState<'hq' | 'mq' | 'gradient'>('hq');
@@ -225,6 +247,20 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
   const captionSizeRef = useRef(captionSize);
   captionSizeRef.current = captionSize;
   activeMenuRef.current = activeMenu;
+  const hostModeRef = useRef(hostMode);
+  hostModeRef.current = hostMode;
+  const queueRef = useRef(queue);
+  queueRef.current = queue;
+  const catalogRef = useRef(catalog);
+  catalogRef.current = catalog;
+  const restrictedIdsRef = useRef(restrictedIds || new Set<string>());
+  restrictedIdsRef.current = restrictedIds || new Set<string>();
+  const movieRef = useRef(movie);
+  movieRef.current = movie;
+  const onSelectMovieRef = useRef(onSelectMovie);
+  onSelectMovieRef.current = onSelectMovie;
+  const onMarkRestrictedRef = useRef(onMarkRestricted);
+  onMarkRestrictedRef.current = onMarkRestricted;
 
   const isFullscreen = nativeFullscreen || pseudoFullscreen;
 
@@ -267,6 +303,45 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
   const exitFullscreenRef = useRef(exitFullscreenSafe);
   exitFullscreenRef.current = exitFullscreenSafe;
 
+  const handleCloseRef = useRef(handleClose);
+  handleCloseRef.current = handleClose;
+
+  const findNextPlayable = useCallback((currentId: string): MovieItem | null => {
+    const excluded = new Set([
+      ...restrictedIdsRef.current,
+      ...failedInSessionRef.current,
+      currentId,
+    ]);
+    const q = queueRef.current || [];
+    const idx = q.findIndex((m) => m.videoId === currentId);
+    const ordered = idx >= 0 ? [...q.slice(idx + 1), ...q.slice(0, idx)] : q;
+    for (const item of ordered) {
+      if (isValidFullLengthMovie(item) && !excluded.has(item.videoId)) return item;
+    }
+    for (const item of catalogRef.current || []) {
+      if (isValidFullLengthMovie(item) && !excluded.has(item.videoId)) return item;
+    }
+    return null;
+  }, []);
+
+  const skipRestrictedAndAdvance = useCallback(() => {
+    const current = movieRef.current;
+    if (!current) return;
+    failedInSessionRef.current.add(current.videoId);
+    onMarkRestrictedRef.current?.(current.videoId);
+
+    const next = findNextPlayable(current.videoId);
+    if (next && onSelectMovieRef.current) {
+      onSelectMovieRef.current(next);
+      return;
+    }
+
+    handleCloseRef.current();
+  }, [findNextPlayable]);
+
+  const skipToNextRef = useRef(skipRestrictedAndAdvance);
+  skipToNextRef.current = skipRestrictedAndAdvance;
+
   const movieId = movie?.videoId || '';
 
   useEffect(() => {
@@ -282,6 +357,8 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
       setQuality('default');
       setCaptionsOn(false);
       setPseudoFullscreen(false);
+      setHostMode('standard');
+      hostModeRef.current = 'standard';
       qualityRef.current = 'default';
       captionsOnRef.current = false;
     }
@@ -290,6 +367,7 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
     const initialQuality = qualityRef.current;
     const initialCaptions = captionsOnRef.current;
     const initialCaptionSize = captionSizeRef.current;
+    const activeHostMode = hostModeRef.current;
 
     setPlayerReady(false);
     setPlayerState(-1);
@@ -320,12 +398,18 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
           cc_lang_pref: 'en',
           hl: 'en',
           enablejsapi: 1,
-          origin: window.location.origin,
         };
+        if (activeHostMode === 'standard') {
+          playerVars.origin = window.location.origin;
+        }
         if (startAt > 0) playerVars.start = startAt;
         if (initialQuality !== 'default') playerVars.vq = initialQuality;
 
         playerRef.current = new window.YT.Player(mountEl, {
+          host:
+            activeHostMode === 'nocookie'
+              ? 'https://www.youtube-nocookie.com'
+              : 'https://www.youtube.com',
           width: '100%',
           height: '100%',
           videoId: movieId,
@@ -376,6 +460,7 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
               if (Number.isFinite(d) && d > 0) setDuration(d);
 
               if (e.data === 1) {
+                autoSkipCountRef.current = 0;
                 if (qualityRef.current !== 'default') {
                   applyQualityToPlayer(e.target, qualityRef.current);
                 }
@@ -397,15 +482,35 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
             },
             onError: (e) => {
               if (cancelled) return;
-              setPlayerReady(true);
               const code = e?.data;
-              if (code === 101 || code === 150) {
-                setEmbedError('This title cannot be streamed in embedded mode.');
-              } else if (code === 100) {
-                setEmbedError('This movie is unavailable right now.');
-              } else {
-                setEmbedError('Unable to load playback right now. Please tap Retry.');
+              // Silently probe privacy-enhanced embed host once on restricted error
+              if (
+                (code === 101 || code === 150) &&
+                hostModeRef.current === 'standard' &&
+                !nocookieTriedForIdRef.current.has(movieId)
+              ) {
+                nocookieTriedForIdRef.current.add(movieId);
+                hostModeRef.current = 'nocookie';
+                setHostMode('nocookie');
+                setRetrySeed((n) => n + 1);
+                return;
               }
+
+              setPlayerReady(true);
+              failedInSessionRef.current.add(movieId);
+
+              if (code === 101 || code === 150 || code === 100) {
+                // Immediately remove restricted/unavailable titles and advance cleanly
+                onMarkRestrictedRef.current?.(movieId);
+                if (autoSkipCountRef.current < 6) {
+                  autoSkipCountRef.current += 1;
+                  skipToNextRef.current();
+                  return;
+                }
+                handleCloseRef.current();
+                return;
+              }
+              setEmbedError('Unable to load playback right now. Please tap Retry.');
             },
           },
         });
@@ -768,11 +873,11 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
         <div className="absolute inset-0 bg-black/55" />
       </div>
 
-      {/* Error Recovery Overlay */}
+      {/* Network Error Recovery Overlay */}
       {embedError && (
         <div
           data-player-control
-          className="absolute inset-0 z-30 flex flex-col items-center justify-center px-6 text-center bg-black/85"
+          className="absolute inset-0 z-30 flex flex-col items-center justify-center px-5 text-center bg-black/88"
           {...stopStageBubble}
         >
           <div
@@ -783,15 +888,8 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
           </div>
           <h3 className="font-display text-lg font-bold max-w-md">{embedError}</h3>
           <p className="mt-1.5 text-sm text-white/75 max-w-md line-clamp-2">{displayTitle}</p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-            <button
-              type="button"
-              onClick={handleClose}
-              className="min-h-[44px] px-5 py-2.5 rounded-full text-sm font-semibold bg-white/15 active:scale-95 transition-all cursor-pointer touch-manipulation select-none"
-              style={{ WebkitTapHighlightColor: 'transparent' }}
-            >
-              Back to Movies
-            </button>
+
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5 max-w-md">
             <button
               type="button"
               onClick={() => setRetrySeed((n) => n + 1)}
@@ -804,6 +902,15 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
             >
               <RefreshCw className="w-4 h-4" />
               Retry
+            </button>
+
+            <button
+              type="button"
+              onClick={handleClose}
+              className="min-h-[44px] px-5 py-2.5 rounded-full text-sm font-semibold bg-white/12 active:scale-95 transition-all cursor-pointer touch-manipulation select-none"
+              style={{ WebkitTapHighlightColor: 'transparent' }}
+            >
+              Back to Movies
             </button>
           </div>
         </div>

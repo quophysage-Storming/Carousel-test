@@ -5,11 +5,14 @@ import {
   CHANNELS,
   MIN_MOVIE_DURATION_SECONDS,
   SEED_MOVIES,
+  SEED_RESTRICTED_IDS,
   extractCoreSearchQuery,
   isShortOrClip,
+  isValidFullLengthMovie,
   matchesMovieQuery,
   matchesMovieQueryRelaxed,
   matchesTextTokens,
+  parseDurationSeconds,
   scoreQueryMatch,
   type ChannelDef,
   type MovieItem,
@@ -28,6 +31,53 @@ interface FeedCache {
   fetchedAt: number;
 }
 
+const embedCheckCache = new Map<string, boolean>();
+
+async function isVideoEmbeddable(videoId: string): Promise<boolean> {
+  if (!videoId || SEED_RESTRICTED_IDS.has(videoId)) return false;
+  const cached = embedCheckCache.get(videoId);
+  if (cached !== undefined) return cached;
+  try {
+    const res = await fetch(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`,
+      { signal: AbortSignal.timeout(3000) }
+    );
+    if (res.status === 200) {
+      if (embedCheckCache.size > 4000) embedCheckCache.clear();
+      embedCheckCache.set(videoId, true);
+      return true;
+    }
+    if (res.status === 401 || res.status === 403 || res.status === 404) {
+      if (embedCheckCache.size > 4000) embedCheckCache.clear();
+      embedCheckCache.set(videoId, false);
+      return false;
+    }
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+async function filterEmbeddableMovies(list: MovieItem[]): Promise<MovieItem[]> {
+  const valid = list.filter((m) => isValidFullLengthMovie(m));
+  if (valid.length === 0) return [];
+  const results = new Array<MovieItem | null>(valid.length).fill(null);
+  let idx = 0;
+  const concurrency = Math.min(16, valid.length);
+  await Promise.all(
+    Array.from({ length: concurrency }, async () => {
+      while (idx < valid.length) {
+        const cur = idx++;
+        const item = valid[cur];
+        if (await isVideoEmbeddable(item.videoId)) {
+          results[cur] = item;
+        }
+      }
+    })
+  );
+  return results.filter((m): m is MovieItem => m !== null);
+}
+
 function loadInitialCatalog(): MovieItem[] {
   const byId = new Map<string, MovieItem>();
   try {
@@ -35,14 +85,14 @@ function loadInitialCatalog(): MovieItem[] {
     const parsed = JSON.parse(raw) as MovieItem[];
     if (Array.isArray(parsed)) {
       for (const m of parsed) {
-        if (m?.videoId && m?.title) byId.set(m.videoId, m);
+        if (isValidFullLengthMovie(m)) byId.set(m.videoId, m);
       }
     }
   } catch {
     // Ignore missing static catalog
   }
   for (const s of SEED_MOVIES) {
-    if (!byId.has(s.videoId)) byId.set(s.videoId, s);
+    if (isValidFullLengthMovie(s) && !byId.has(s.videoId)) byId.set(s.videoId, s);
   }
   return Array.from(byId.values());
 }
@@ -51,43 +101,6 @@ let feedCache: FeedCache = {
   movies: loadInitialCatalog(),
   fetchedAt: 0,
 };
-
-function decodeXmlEntities(input: string): string {
-  return input
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, num) => String.fromCharCode(Number(num)))
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
-}
-
-function parseFeedXml(xml: string, ch: ChannelDef): MovieItem[] {
-  const results: MovieItem[] = [];
-  const entryRegex = /<entry>([\s\S]*?)<\/entry>/g;
-  let match: RegExpExecArray | null;
-  while ((match = entryRegex.exec(xml)) !== null) {
-    const entry = match[1];
-    const idMatch = entry.match(/<yt:videoId>([^<]+)<\/yt:videoId>/);
-    const titleMatch = entry.match(/<title>([\s\S]*?)<\/title>/);
-    const linkMatch = entry.match(/<link[^>]+href="([^"]+)"/);
-    if (!idMatch || !titleMatch) continue;
-    const videoId = idMatch[1].trim();
-    const title = decodeXmlEntities(titleMatch[1].trim());
-    const linkHref = linkMatch ? linkMatch[1] : '';
-    if (!videoId || isShortOrClip(linkHref, title)) continue;
-    results.push({
-      videoId,
-      title,
-      channelName: ch.name,
-      channelHandle: ch.handle,
-      startColor: ch.c1,
-      endColor: ch.c2,
-    });
-  }
-  return results;
-}
 
 async function fetchText(url: string, timeoutMs = 6500): Promise<string | null> {
   try {
@@ -275,20 +288,7 @@ async function fetchChannelFeed(ch: ChannelDef): Promise<MovieItem[]> {
     }
   }
 
-  if (merged.size > 0) {
-    return Array.from(merged.values());
-  }
-
-  // Fallback RSS if /videos HTML fails (only add items matching our verified seed or non-short titles)
-  const uploadsPlaylist = ch.channelId.startsWith('UC') ? 'UULF' + ch.channelId.slice(2) : '';
-  if (uploadsPlaylist) {
-    const xml = await fetchText(`https://www.youtube.com/feeds/videos.xml?playlist_id=${uploadsPlaylist}`, 4000);
-    if (xml) {
-      const parsed = parseFeedXml(xml, ch);
-      if (parsed.length > 0) return parsed;
-    }
-  }
-  return [];
+  return Array.from(merged.values());
 }
 
 function shuffleInPlace<T>(arr: T[]): T[] {
@@ -349,27 +349,18 @@ async function getAllFeedMovies(forceRefresh = false): Promise<MovieItem[]> {
     }
   }
 
-  for (const seed of SEED_MOVIES) {
+  for (const seed of loadInitialCatalog()) {
     if (!merged.has(seed.videoId)) {
       merged.set(seed.videoId, seed);
     }
   }
 
-  const combined = Array.from(merged.values());
+  const combined = Array.from(merged.values()).filter((m) => isValidFullLengthMovie(m));
   feedCache = {
     movies: combined,
     fetchedAt: now,
   };
   return combined;
-}
-
-function parseDurationSeconds(label?: string): number {
-  if (!label) return 0;
-  const parts = label.trim().split(':').map((p) => Number(p));
-  if (parts.some((n) => Number.isNaN(n))) return 0;
-  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  return parts[0] || 0;
 }
 
 function parseAccessibilityDurationSeconds(label?: string): number {
@@ -641,14 +632,16 @@ async function searchAllChannels(query: string): Promise<MovieItem[]> {
     })
     .map((entry) => entry.item);
 
-  if (sorted.length > 0) {
+  const filtered = await filterEmbeddableMovies(sorted);
+
+  if (filtered.length > 0) {
     if (searchCache.size > 80) {
       const firstKey = searchCache.keys().next().value;
       if (firstKey !== undefined) searchCache.delete(firstKey);
     }
-    searchCache.set(qLow, { results: sorted, fetchedAt: Date.now() });
+    searchCache.set(qLow, { results: filtered, fetchedAt: Date.now() });
   }
-  return sorted;
+  return filtered;
 }
 
 async function startServer() {
@@ -662,10 +655,11 @@ async function startServer() {
     const refresh = req.query.refresh === '1';
     try {
       const pool = await getAllFeedMovies(refresh);
-      const movies = pickFreshCarouselSelection(pool, 54);
+      const candidates = pickFreshCarouselSelection(pool, 84);
+      const movies = (await filterEmbeddableMovies(candidates)).slice(0, 54);
       res.json({ movies });
     } catch {
-      res.json({ movies: pickFreshCarouselSelection([...SEED_MOVIES], 48) });
+      res.json({ movies: pickFreshCarouselSelection([...SEED_MOVIES], 45) });
     }
   });
 
@@ -679,7 +673,7 @@ async function startServer() {
       const results = await searchAllChannels(q);
       res.json({ results });
     } catch {
-      const fallback = SEED_MOVIES.filter((m) => matchesMovieQuery(q, m));
+      const fallback = SEED_MOVIES.filter((m) => isValidFullLengthMovie(m) && matchesMovieQuery(q, m));
       res.json({ results: fallback });
     }
   });

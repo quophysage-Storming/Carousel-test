@@ -2,7 +2,10 @@ import {
   CHANNELS,
   MIN_MOVIE_DURATION_SECONDS,
   SEED_MOVIES,
+  SEED_RESTRICTED_IDS,
   isShortOrClip,
+  isValidFullLengthMovie,
+  parseDurationSeconds,
   type ChannelDef,
   type MovieItem,
 } from '../../src/data/movies';
@@ -12,13 +15,33 @@ const UA =
 const YT_CONSENT_COOKIE =
   'CONSENT=YES+cb.20210328-17-p0.en+FX+634; SOCS=CAESHAgBEhJnd3NfMjAyMzA4MTAtMF9SQzIaAmVuIAEaBgiA_LyaBg';
 
-function parseDurationSeconds(label?: string): number {
-  if (!label) return 0;
-  const parts = label.trim().split(':').map((p) => Number(p));
-  if (parts.some((n) => Number.isNaN(n))) return 0;
-  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  return parts[0] || 0;
+async function filterEmbeddableMovies(list: MovieItem[]): Promise<MovieItem[]> {
+  const valid = list.filter((m) => isValidFullLengthMovie(m));
+  if (valid.length === 0) return [];
+  const kept = new Array<MovieItem | null>(valid.length).fill(null);
+  let idx = 0;
+  const workers = Math.min(18, valid.length);
+  await Promise.all(
+    Array.from({ length: workers }, async () => {
+      while (idx < valid.length) {
+        const cur = idx++;
+        const item = valid[cur];
+        if (SEED_RESTRICTED_IDS.has(item.videoId)) continue;
+        try {
+          const r = await fetch(
+            `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${item.videoId}`)}&format=json`,
+            { signal: AbortSignal.timeout(2500) }
+          );
+          if (r.status === 200 || (r.status !== 401 && r.status !== 403 && r.status !== 404)) {
+            kept[cur] = item;
+          }
+        } catch {
+          kept[cur] = item;
+        }
+      }
+    })
+  );
+  return kept.filter((m): m is MovieItem => m !== null);
 }
 
 function extractBalancedJson(src: string, marker: string, startIdx: number): { json: string; nextIdx: number } | null {
@@ -153,7 +176,8 @@ export async function onRequestGet(): Promise<Response> {
       if (!byId.has(seed.videoId)) byId.set(seed.videoId, seed);
     }
 
-    const selection = shuffleInPlace(Array.from(byId.values())).slice(0, 54);
+    const candidates = shuffleInPlace(Array.from(byId.values()).filter((m) => isValidFullLengthMovie(m))).slice(0, 84);
+    const selection = (await filterEmbeddableMovies(candidates)).slice(0, 54);
     return Response.json(
       { movies: selection },
       { headers: { 'Cache-Control': 'no-store' } }

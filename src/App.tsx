@@ -5,7 +5,13 @@ import { CarouselView } from './components/CarouselView';
 import { CinemaPlayer } from './components/CinemaPlayer';
 import { SearchOverlay } from './components/SearchOverlay';
 import { ThemeBottomSheet } from './components/ThemeBottomSheet';
-import { SEED_MOVIES, type MovieItem } from './data/movies';
+import {
+  SEED_MOVIES,
+  getRestrictedVideoIds,
+  isValidFullLengthMovie,
+  markVideoRestricted,
+  type MovieItem,
+} from './data/movies';
 import { applyPaletteToDocument, resolvePalette, type ThemeMode } from './data/themes';
 
 type NavTab = 'home' | 'trending' | 'history';
@@ -20,7 +26,7 @@ function readStoredHistory(): MovieItem[] {
     const raw = localStorage.getItem(HISTORY_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as MovieItem[];
-    return Array.isArray(parsed) ? parsed.filter((m) => m && m.videoId && m.title) : [];
+    return Array.isArray(parsed) ? parsed.filter((m) => isValidFullLengthMovie(m)) : [];
   } catch {
     return [];
   }
@@ -36,7 +42,13 @@ function shuffleMoviesList(list: MovieItem[]): MovieItem[] {
 }
 
 export function App() {
-  const [movies, setMovies] = useState<MovieItem[]>(() => shuffleMoviesList(SEED_MOVIES));
+  const [movies, setMovies] = useState<MovieItem[]>(() =>
+    shuffleMoviesList(SEED_MOVIES.filter(isValidFullLengthMovie))
+  );
+  const [fullCatalog, setFullCatalog] = useState<MovieItem[]>(() =>
+    SEED_MOVIES.filter(isValidFullLengthMovie)
+  );
+  const [restrictedIds, setRestrictedIds] = useState<Set<string>>(() => getRestrictedVideoIds());
   const [trendingSeed] = useState<number>(() => Math.random());
   const [history, setHistory] = useState<MovieItem[]>(readStoredHistory);
   const [activeTab, setActiveTab] = useState<NavTab>('home');
@@ -78,20 +90,30 @@ export function App() {
       .then(async (res) => {
         const ct = res.headers.get('content-type') || '';
         if (res.ok && ct.includes('application/json')) {
+          void fetch('/catalog.json')
+            .then((r) => (r.ok ? (r.json() as Promise<MovieItem[]>) : []))
+            .then((list) => {
+              const valid = Array.isArray(list) ? list.filter(isValidFullLengthMovie) : [];
+              if (!cancelled && valid.length > 0) setFullCatalog(valid);
+            })
+            .catch(() => undefined);
           return (await res.json()) as { movies?: MovieItem[] };
         }
         const catRes = await fetch('/catalog.json', { cache: 'no-store' });
         if (catRes.ok) {
           const list = (await catRes.json()) as MovieItem[];
-          if (Array.isArray(list) && list.length > 0) {
-            return { movies: shuffleMoviesList(list).slice(0, 54) };
+          const valid = Array.isArray(list) ? list.filter(isValidFullLengthMovie) : [];
+          if (valid.length > 0) {
+            if (!cancelled) setFullCatalog(valid);
+            return { movies: shuffleMoviesList(valid).slice(0, 54) };
           }
         }
         return null;
       })
       .then((data: { movies?: MovieItem[] } | null) => {
-        if (!cancelled && data?.movies && data.movies.length > 0) {
-          setMovies(data.movies);
+        const valid = Array.isArray(data?.movies) ? data.movies.filter(isValidFullLengthMovie) : [];
+        if (!cancelled && valid.length > 0) {
+          setMovies(valid);
         }
       })
       .catch(async () => {
@@ -99,8 +121,10 @@ export function App() {
           const catRes = await fetch('/catalog.json', { cache: 'no-store' });
           if (catRes.ok) {
             const list = (await catRes.json()) as MovieItem[];
-            if (!cancelled && Array.isArray(list) && list.length > 0) {
-              setMovies(shuffleMoviesList(list).slice(0, 54));
+            const valid = Array.isArray(list) ? list.filter(isValidFullLengthMovie) : [];
+            if (!cancelled && valid.length > 0) {
+              setFullCatalog(valid);
+              setMovies(shuffleMoviesList(valid).slice(0, 54));
             }
           }
         } catch {
@@ -126,17 +150,40 @@ export function App() {
     });
   }, []);
 
+  const handleMarkRestricted = useCallback((videoId: string) => {
+    if (!videoId) return;
+    const nextSet = markVideoRestricted(videoId);
+    setRestrictedIds(new Set(nextSet));
+    setMovies((prev) => prev.filter((m) => m.videoId !== videoId));
+    setFullCatalog((prev) => prev.filter((m) => m.videoId !== videoId));
+    setHistory((prev) => {
+      if (!prev.some((m) => m.videoId === videoId)) return prev;
+      const next = prev.filter((m) => m.videoId !== videoId);
+      try {
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
   const displayedMovies = useMemo(() => {
-    if (activeTab === 'history') return history;
+    if (activeTab === 'history') {
+      return history.filter((m) => isValidFullLengthMovie(m) && !restrictedIds.has(m.videoId));
+    }
+    const playableMovies = movies.filter(
+      (m) => isValidFullLengthMovie(m) && !restrictedIds.has(m.videoId)
+    );
     if (activeTab === 'trending') {
-      if (movies.length <= 3) return movies;
+      if (playableMovies.length <= 3) return playableMovies;
       // Deterministically interleave/reverse slice for a distinct Trending carousel
-      const pivot = Math.max(1, Math.floor(trendingSeed * movies.length));
-      const rotated = [...movies.slice(pivot), ...movies.slice(0, pivot)];
+      const pivot = Math.max(1, Math.floor(trendingSeed * playableMovies.length));
+      const rotated = [...playableMovies.slice(pivot), ...playableMovies.slice(0, pivot)];
       return rotated.reverse();
     }
-    return movies;
-  }, [activeTab, history, movies, trendingSeed]);
+    return playableMovies;
+  }, [activeTab, history, movies, restrictedIds, trendingSeed]);
 
   const navItems: Array<{ id: NavTab; label: string; icon: typeof Home; radiusClass: string }> = [
     { id: 'home', label: 'Home', icon: Home, radiusClass: 'rounded-l-[24px] rounded-r-[10px]' },
@@ -258,6 +305,7 @@ export function App() {
       <SearchOverlay
         open={searchOpen}
         catalog={movies}
+        restrictedIds={restrictedIds}
         onClose={() => setSearchOpen(false)}
         onSelectMovie={handleOpenMovie}
       />
@@ -273,7 +321,15 @@ export function App() {
         onClose={() => setThemeOpen(false)}
       />
 
-      <CinemaPlayer movie={activeMovie} onClose={() => setActiveMovie(null)} />
+      <CinemaPlayer
+        movie={activeMovie}
+        queue={displayedMovies}
+        catalog={fullCatalog}
+        restrictedIds={restrictedIds}
+        onSelectMovie={handleOpenMovie}
+        onMarkRestricted={handleMarkRestricted}
+        onClose={() => setActiveMovie(null)}
+      />
     </div>
   );
 }

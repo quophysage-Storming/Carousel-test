@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Film, Search, X } from 'lucide-react';
 import {
   getThumbnailUrl,
+  isValidFullLengthMovie,
   matchesMovieQuery,
   matchesMovieQueryRelaxed,
   scoreQueryMatch,
@@ -20,9 +21,10 @@ async function loadFullChannelCatalog(): Promise<MovieItem[]> {
         const ct = res.headers.get('content-type') || '';
         if (!res.ok || !ct.includes('application/json')) return [];
         const data = (await res.json()) as MovieItem[];
-        if (Array.isArray(data) && data.length > 0) {
-          cachedStaticCatalog = data;
-          return data;
+        const valid = Array.isArray(data) ? data.filter(isValidFullLengthMovie) : [];
+        if (valid.length > 0) {
+          cachedStaticCatalog = valid;
+          return valid;
         }
         return [];
       })
@@ -37,6 +39,7 @@ async function loadFullChannelCatalog(): Promise<MovieItem[]> {
 interface SearchOverlayProps {
   open: boolean;
   catalog: MovieItem[];
+  restrictedIds?: Set<string>;
   onClose: () => void;
   onSelectMovie: (movie: MovieItem) => void;
 }
@@ -85,7 +88,13 @@ function SearchResultCard({ movie, onClick }: { movie: MovieItem; onClick: () =>
   );
 }
 
-export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchOverlayProps) {
+export function SearchOverlay({
+  open,
+  catalog,
+  restrictedIds,
+  onClose,
+  onSelectMovie,
+}: SearchOverlayProps) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<MovieItem[]>([]);
   const [searching, setSearching] = useState(false);
@@ -99,6 +108,8 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
   const inFlightQueryRef = useRef('');
   const catalogRef = useRef<MovieItem[]>(catalog);
   catalogRef.current = catalog;
+  const restrictedRef = useRef<Set<string>>(restrictedIds || new Set());
+  restrictedRef.current = restrictedIds || new Set();
 
   useEffect(() => {
     if (open) {
@@ -156,7 +167,12 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
     const instantSeen = new Set<string>();
     const localMatches: MovieItem[] = [];
     for (const m of instantPool) {
-      if (m?.videoId && !instantSeen.has(m.videoId) && matchesMovieQuery(trimmed, m)) {
+      if (
+        isValidFullLengthMovie(m) &&
+        !restrictedRef.current.has(m.videoId) &&
+        !instantSeen.has(m.videoId) &&
+        matchesMovieQuery(trimmed, m)
+      ) {
         instantSeen.add(m.videoId);
         localMatches.push(m);
       }
@@ -172,7 +188,13 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
       const relaxed: MovieItem[] = [];
       const seen = new Set<string>();
       for (const item of [...catalogRef.current, ...staticList]) {
-        if (!item?.videoId || seen.has(item.videoId)) continue;
+        if (
+          !isValidFullLengthMovie(item) ||
+          restrictedRef.current.has(item.videoId) ||
+          seen.has(item.videoId)
+        ) {
+          continue;
+        }
         if (matchesMovieQuery(trimmed, item)) {
           seen.add(item.videoId);
           strict.push(item);
@@ -217,17 +239,16 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
       if (requestSeqRef.current !== seq) return;
       const merged: MovieItem[] = [];
       const seen = new Set<string>();
-      for (const item of remoteList || []) {
-        if (item?.videoId && !seen.has(item.videoId)) {
-          seen.add(item.videoId);
-          merged.push(item);
+      for (const item of [...(remoteList || []), ...fallbackPool]) {
+        if (
+          !isValidFullLengthMovie(item) ||
+          restrictedRef.current.has(item.videoId) ||
+          seen.has(item.videoId)
+        ) {
+          continue;
         }
-      }
-      for (const item of fallbackPool) {
-        if (item?.videoId && !seen.has(item.videoId)) {
-          seen.add(item.videoId);
-          merged.push(item);
-        }
+        seen.add(item.videoId);
+        merged.push(item);
       }
       setResults(merged);
       setSearchError(false);
@@ -275,7 +296,12 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
     const instantSeen = new Set<string>();
     const instantMatches: MovieItem[] = [];
     for (const m of instantPool) {
-      if (m?.videoId && !instantSeen.has(m.videoId) && matchesMovieQuery(trimmed, m)) {
+      if (
+        isValidFullLengthMovie(m) &&
+        !restrictedRef.current.has(m.videoId) &&
+        !instantSeen.has(m.videoId) &&
+        matchesMovieQuery(trimmed, m)
+      ) {
         instantSeen.add(m.videoId);
         instantMatches.push(m);
       }
@@ -466,24 +492,26 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
                   ? 'Please check your connection and tap Retry to search across all channels.'
                   : `We searched every channel for “${query.trim()}” and no full movie matched.`}
               </p>
-              <button
-                type="button"
-                onClick={() => {
-                  if (searchError && query.trim()) {
-                    void executeRemoteSearch(query.trim());
-                  } else {
-                    handleQueryChange('');
-                    inputRef.current?.focus({ preventScroll: true });
-                  }
-                }}
-                className="mt-5 px-4 py-2 rounded-full text-xs font-semibold cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--ff-primary-container)',
-                  color: 'var(--ff-on-primary-container)',
-                }}
-              >
-                {searchError ? 'Retry search' : 'Try another search'}
-              </button>
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (searchError && query.trim()) {
+                      void executeRemoteSearch(query.trim());
+                    } else {
+                      handleQueryChange('');
+                      inputRef.current?.focus({ preventScroll: true });
+                    }
+                  }}
+                  className="px-4 py-2 rounded-full text-xs font-semibold cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--ff-primary-container)',
+                    color: 'var(--ff-on-primary-container)',
+                  }}
+                >
+                  {searchError ? 'Retry search' : 'Try another search'}
+                </button>
+              </div>
             </div>
           )}
 

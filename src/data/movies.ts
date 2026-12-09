@@ -30,67 +30,82 @@ export const CHANNELS: ChannelDef[] = [
   { handle: '@trendingtwimovies', channelId: 'UC-PbWiwIaL3qGES2io9otBw', name: 'TRENDING TWI MOVIES', c1: '#AF52DE', c2: '#FF2D55' },
 ];
 
+export const MIN_MOVIE_DURATION_SECONDS = 3600;
+
+export const SEED_RESTRICTED_IDS = new Set<string>(['RDc0BGv1SW8', 'R_07XrQ5Kgw']);
+
 export const SEED_MOVIES: MovieItem[] = [
   // Popcornflix
-  { videoId: 'bopJV_Xk_Ls', title: "A Birder's Guide To Everything | FULL MOVIE | Comedy", channelName: 'Popcornflix', channelHandle: '@popcornflix', startColor: '#FF2D55', endColor: '#FF9500' },
-  { videoId: 'NG4UEfI2qes', title: 'Fever | FULL MOVIE | Mystery, Dark Thriller', channelName: 'Popcornflix', channelHandle: '@popcornflix', startColor: '#FF2D55', endColor: '#FF9500' },
-  { videoId: 'wgBnLO4Pnb0', title: 'Saturn 3 | FULL MOVIE | Sci-Fi Cult Classic', channelName: 'Popcornflix', channelHandle: '@popcornflix', startColor: '#FF2D55', endColor: '#FF9500' },
-  { videoId: 'ra0vF8YSvps', title: 'Rendel: Dark Vengeance | FULL MOVIE | Action, Crime', channelName: 'Popcornflix', channelHandle: '@popcornflix', startColor: '#FF2D55', endColor: '#FF9500' },
-  { videoId: 'oOzODYq1i1A', title: 'Hijack (1998) | FULL MOVIE | Action Thriller', channelName: 'Popcornflix', channelHandle: '@popcornflix', startColor: '#FF2D55', endColor: '#FF9500' },
-  { videoId: 'B7RsU9_DTfU', title: 'Knightriders | FULL MOVIE | George A. Romero', channelName: 'Popcornflix', channelHandle: '@popcornflix', startColor: '#FF2D55', endColor: '#FF9500' },
-  { videoId: 'eXPFCTYqCag', title: 'Halo 4: Forward Unto Dawn | FULL MOVIE | Sci-Fi Action', channelName: 'Popcornflix', channelHandle: '@popcornflix', startColor: '#FF2D55', endColor: '#FF9500' },
+  { videoId: 'RNhrBGZZ_Tc', title: 'Fallout | FULL MOVIE | Action, Thriller, Space Wars | Daniel Baldwin, Frank Zagarino', channelName: 'Popcornflix', channelHandle: '@popcornflix', startColor: '#FF2D55', endColor: '#FF9500', durationLabel: '1:34:55' },
+  { videoId: 'PCoR2-3_Acs', title: 'Safari | FULL MOVIE | Found Footage, Action | Carly Bailey, Carl Beukes, Kim Argetsinger', channelName: 'Popcornflix', channelHandle: '@popcornflix', startColor: '#FF2D55', endColor: '#FF9500', durationLabel: '1:20:50' },
+  { videoId: 'ztv4mLg0MKE', title: 'Jason & the Argonauts | Part 1 of 2 | FULL MOVIE | Epic Adventure, Myth', channelName: 'Popcornflix', channelHandle: '@popcornflix', startColor: '#FF2D55', endColor: '#FF9500', durationLabel: '1:28:11' },
+  { videoId: '3sZpzJLmtFs', title: "The Ranger, The Cook and a Hole in the Sky | FULL MOVIE | Sam Elliot, Jerry O'Connell", channelName: 'Popcornflix', channelHandle: '@popcornflix', startColor: '#FF2D55', endColor: '#FF9500', durationLabel: '1:32:56' },
+  { videoId: 'qDd3Wuliw3E', title: 'Call of the Wild (1994) | FULL MOVIE | Classic Adventure, Rick Schroder', channelName: 'Popcornflix', channelHandle: '@popcornflix', startColor: '#FF2D55', endColor: '#FF9500', durationLabel: '1:37:18' },
   // PizzaFlix
-  { videoId: 'FtKpzPDCn80', title: 'The Wild Ride (1960) | Jack Nicholson Classic', channelName: 'PizzaFlix', channelHandle: '@pizzaflix', startColor: '#34C759', endColor: '#30B0C7' },
-  { videoId: '8Fs2mLUnO3U', title: 'Santa and the Ice Cream Bunny (1972) | Full 4K Movie', channelName: 'PizzaFlix', channelHandle: '@pizzaflix', startColor: '#34C759', endColor: '#30B0C7' },
-  { videoId: 'vpauZqgUZB0', title: 'Renegades (1930) | Full HD Movie', channelName: 'PizzaFlix', channelHandle: '@pizzaflix', startColor: '#34C759', endColor: '#30B0C7' },
-  { videoId: 'Mm4l2WKocts', title: 'Sunny (1930) | Full HD Movie', channelName: 'PizzaFlix', channelHandle: '@pizzaflix', startColor: '#34C759', endColor: '#30B0C7' },
-  { videoId: 'a646MMMN3Y0', title: 'The Silver Star (1955) | Full HD Western Movie', channelName: 'PizzaFlix', channelHandle: '@pizzaflix', startColor: '#34C759', endColor: '#30B0C7' },
-  { videoId: 'RAPmbE_Y9ds', title: 'Three Desperate Men (1951) | Full HD Western', channelName: 'PizzaFlix', channelHandle: '@pizzaflix', startColor: '#34C759', endColor: '#30B0C7' },
-  { videoId: 'uxlvxFMcdMU', title: 'Deputy Marshal (1949) | Full HD Movie', channelName: 'PizzaFlix', channelHandle: '@pizzaflix', startColor: '#34C759', endColor: '#30B0C7' },
+  { videoId: 'dWt0S_WSX4o', title: '🍕Renegade Girl (1946) Full HD Movie | Ann Savage, Alan Curtis🍕 REVENGE WESTERN', channelName: 'PizzaFlix', channelHandle: '@pizzaflix', startColor: '#34C759', endColor: '#30B0C7', durationLabel: '1:07:14' },
+  { videoId: '8YqmPJiaLIs', title: '🍕Dancing Pirate (1936) Full HD Movie | Charles Collins, Frank Morgan, RESTORED TECHNICOLOR🍕', channelName: 'PizzaFlix', channelHandle: '@pizzaflix', startColor: '#34C759', endColor: '#30B0C7', durationLabel: '1:20:14' },
+  { videoId: 'jE_gOlwy6Nc', title: 'NEW HD RESTORATION🍕 The Little Rascals, Our Gang 1930 Marathon | OFFICIAL LICENSE🍕', channelName: 'PizzaFlix', channelHandle: '@pizzaflix', startColor: '#34C759', endColor: '#30B0C7', durationLabel: '2:41:20' },
+  { videoId: 'o-GDbxHdPJQ', title: '🍕The Hot Heiress (1930) Full HD Movie | Ona Munson, Ben Lyon, Thelma Todd🍕', channelName: 'PizzaFlix', channelHandle: '@pizzaflix', startColor: '#34C759', endColor: '#30B0C7', durationLabel: '1:19:59' },
+  { videoId: 'S602jU2CoQ8', title: "🍕A Lady's Morals (1930) Full HD Movie | Grace Moore, THE SWEDISH NIGHTINGALE 🍕", channelName: 'PizzaFlix', channelHandle: '@pizzaflix', startColor: '#34C759', endColor: '#30B0C7', durationLabel: '1:28:14' },
   // Omoni Oboli TV
-  { videoId: 'szslxx18_0s', title: 'SPARKS AND BUTTERFLIES - Latest Full Movie', channelName: 'Omoni Oboli TV', channelHandle: '@omoniobolitv', startColor: '#FFCC00', endColor: '#FF2D55' },
-  { videoId: 'D-eZz0IKrFk', title: 'A CHRISTMAS FAIRYTALE - Latest Full Movie', channelName: 'Omoni Oboli TV', channelHandle: '@omoniobolitv', startColor: '#FFCC00', endColor: '#FF2D55' },
-  { videoId: 'lL4jB2KM514', title: 'A SECRET FOR THE SEASON - Latest Full Movie', channelName: 'Omoni Oboli TV', channelHandle: '@omoniobolitv', startColor: '#FFCC00', endColor: '#FF2D55' },
-  { videoId: 'VUzt40TJCKM', title: "MY MOTHER'S CHRISTMAS GUEST - Latest Full Movie", channelName: 'Omoni Oboli TV', channelHandle: '@omoniobolitv', startColor: '#FFCC00', endColor: '#FF2D55' },
-  { videoId: '1FfwOJzNxfQ', title: 'THE RIVER REMEMBERS - Latest Full Movie', channelName: 'Omoni Oboli TV', channelHandle: '@omoniobolitv', startColor: '#FFCC00', endColor: '#FF2D55' },
-  { videoId: 'vrvSNtNYeXY', title: 'THE LOVE CLAUSE - Latest Full Movie', channelName: 'Omoni Oboli TV', channelHandle: '@omoniobolitv', startColor: '#FFCC00', endColor: '#FF2D55' },
-  { videoId: 'tCa7-acZ9uM', title: 'LOVE LOOKS GOOD ON YOU - Latest Full Movie', channelName: 'Omoni Oboli TV', channelHandle: '@omoniobolitv', startColor: '#FFCC00', endColor: '#FF2D55' },
+  { videoId: '7UV1yrbuKLY', title: 'IF YOU ASK ME TO STAY - Nigerian Movies 2026 Latest Full Movies', channelName: 'Omoni Oboli TV', channelHandle: '@omoniobolitv', startColor: '#FFCC00', endColor: '#FF2D55', durationLabel: '2:26:21' },
+  { videoId: 'pG_962LtEf8', title: 'MILLIONAIRE UNTIL MORNING - Nigerian Movies 2026 Latest Full Movies', channelName: 'Omoni Oboli TV', channelHandle: '@omoniobolitv', startColor: '#FFCC00', endColor: '#FF2D55', durationLabel: '2:24:17' },
+  { videoId: '7CQXWZ76YUQ', title: 'MARRIED FOR THE WEEKEND - Nigerian Movies 2026 Latest Full Movies', channelName: 'Omoni Oboli TV', channelHandle: '@omoniobolitv', startColor: '#FFCC00', endColor: '#FF2D55', durationLabel: '1:37:46' },
+  { videoId: 'zKQoArfptqA', title: 'THE BRIDE SWITCH - Nigerian Movies 2026 Latest Full Movies', channelName: 'Omoni Oboli TV', channelHandle: '@omoniobolitv', startColor: '#FFCC00', endColor: '#FF2D55', durationLabel: '2:39:46' },
+  { videoId: 'H9qoC981BAU', title: 'LOVE WAS NOT INVITED - Nigerian Movies 2026 Latest Full Movies', channelName: 'Omoni Oboli TV', channelHandle: '@omoniobolitv', startColor: '#FFCC00', endColor: '#FF2D55', durationLabel: '1:43:26' },
   // China Movie Channel ENGLISH
-  { videoId: 'ZFPUq_Hqen8', title: 'Songs Of The Steppe | Full Chinese Movie', channelName: 'China Movie Channel ENGLISH', channelHandle: '@cctv6-english', startColor: '#30B0C7', endColor: '#007AFF' },
-  { videoId: 'OqdjJlN-50g', title: 'The Eight Immortals of Lv Xian | Full Drama Movie', channelName: 'China Movie Channel ENGLISH', channelHandle: '@cctv6-english', startColor: '#30B0C7', endColor: '#007AFF' },
-  { videoId: 'YVvDxdA4qVc', title: 'Duty in Troubled Times | Full Historical Movie', channelName: 'China Movie Channel ENGLISH', channelHandle: '@cctv6-english', startColor: '#30B0C7', endColor: '#007AFF' },
-  { videoId: 'LXF4wgwfLes', title: 'Chinese Kung Fu | Full Martial Arts Movie', channelName: 'China Movie Channel ENGLISH', channelHandle: '@cctv6-english', startColor: '#30B0C7', endColor: '#007AFF' },
-  { videoId: 'OkqbrRZrwpI', title: 'A Special Task | Full Action Spy Movie', channelName: 'China Movie Channel ENGLISH', channelHandle: '@cctv6-english', startColor: '#30B0C7', endColor: '#007AFF' },
-  { videoId: '9OEYtvm5CTA', title: 'Bloody Dragon 3 | Full Action Movie', channelName: 'China Movie Channel ENGLISH', channelHandle: '@cctv6-english', startColor: '#30B0C7', endColor: '#007AFF' },
-  { videoId: 'PPQgWTHYe5Y', title: 'Present | Full Drama Movie', channelName: 'China Movie Channel ENGLISH', channelHandle: '@cctv6-english', startColor: '#30B0C7', endColor: '#007AFF' },
+  { videoId: 'y0PA3mruidE', title: '【ENG DUB】Bloody Dragon 2 | Seven Bandits Terrorized Village, One Man Ended Them All | Action Movie', channelName: 'China Movie Channel ENGLISH', channelHandle: '@cctv6-english', startColor: '#30B0C7', endColor: '#007AFF', durationLabel: '1:35:37' },
+  { videoId: 'e_kHKMJ823c', title: '【ENG SUB】Roval Guards: The Death Town | Every Ally Was A Suspect In This Town | Action Movie', channelName: 'China Movie Channel ENGLISH', channelHandle: '@cctv6-english', startColor: '#30B0C7', endColor: '#007AFF', durationLabel: '1:26:43' },
+  { videoId: 'Ag-kH9Y-SiE', title: '【ENG SUB】Chinese Prickly Ash Red | She Followed Love But Got Two Kids Instead | Drama Movie', channelName: 'China Movie Channel ENGLISH', channelHandle: '@cctv6-english', startColor: '#30B0C7', endColor: '#007AFF', durationLabel: '1:36:35' },
+  { videoId: 'wzkVBHgggM4', title: '【ENG SUB】Hu Sanniang and Stumpy Tiger Wang Ying | A Stolen Chicken Started A War | Drama Movie', channelName: 'China Movie Channel ENGLISH', channelHandle: '@cctv6-english', startColor: '#30B0C7', endColor: '#007AFF', durationLabel: '1:31:42' },
+  { videoId: 'P0HCAtsuMUM', title: '【ENG DUB】From Riches To Ruin | He Masters The Legendary Drunken Fist | Chinese Movie', channelName: 'China Movie Channel ENGLISH', channelHandle: '@cctv6-english', startColor: '#30B0C7', endColor: '#007AFF', durationLabel: '2:54:50' },
   // Ultra Movie Parlour
-  { videoId: 'SKa5VW6-v5o', title: 'Grahan (2001) Full Hindi Movie (4K)', channelName: 'Ultra Movie Parlour', channelHandle: '@ultramovieparlour', startColor: '#FF3B30', endColor: '#FF9500' },
-  { videoId: 'i0VTkerWuIA', title: 'Trimurti 4K Full Movie | Action Classic', channelName: 'Ultra Movie Parlour', channelHandle: '@ultramovieparlour', startColor: '#FF3B30', endColor: '#FF9500' },
-  { videoId: 'O0lk9WFeG3A', title: 'Laadla (4K) Hindi Full Movie', channelName: 'Ultra Movie Parlour', channelHandle: '@ultramovieparlour', startColor: '#FF3B30', endColor: '#FF9500' },
-  { videoId: 'R_07XrQ5Kgw', title: 'Gaddaar (1995) Full Hindi Movie 4K', channelName: 'Ultra Movie Parlour', channelHandle: '@ultramovieparlour', startColor: '#FF3B30', endColor: '#FF9500' },
+  { videoId: 'DSJXCZcRWDk', title: 'WEB - MYSTERY THRILLER 2026 | New Release | Natarajan Subramaniam & Shilpa Manjunath', channelName: 'Ultra Movie Parlour', channelHandle: '@ultramovieparlour', startColor: '#FF3B30', endColor: '#FF9500', durationLabel: '2:00:05' },
+  { videoId: 'JlJl5e097-A', title: 'Surrender (2026) South SUSPENSE THRILLER Movie | Tharshan Thiyagarajah, Lal, Sujith Shankar | Action', channelName: 'Ultra Movie Parlour', channelHandle: '@ultramovieparlour', startColor: '#FF3B30', endColor: '#FF9500', durationLabel: '2:23:58' },
+  { videoId: 'IMbIQehqTSk', title: 'Krishna - कृष्णा Full Hindi Movie (4K) Suniel Shetty & Karisma Kapoor | Tinu Anand | 90s Action Hit', channelName: 'Ultra Movie Parlour', channelHandle: '@ultramovieparlour', startColor: '#FF3B30', endColor: '#FF9500', durationLabel: '2:50:03' },
+  { videoId: '_rHqL4oVbWw', title: 'De Dana Dan (2009) Hindi Full Movie | Akshay Kumar, Suniel Shetty & Paresh Rawal | Katrina Kaif', channelName: 'Ultra Movie Parlour', channelHandle: '@ultramovieparlour', startColor: '#FF3B30', endColor: '#FF9500', durationLabel: '2:54:19' },
+  { videoId: '62aG5cY1m_I', title: 'Aatank Ek Cold War Full Movie (4K) Sidharth Dhavan | Anupam Kher & Sadashiv Amrapurkar | 90s Action', channelName: 'Ultra Movie Parlour', channelHandle: '@ultramovieparlour', startColor: '#FF3B30', endColor: '#FF9500', durationLabel: '2:08:01' },
   // Sci-Fi Central
-  { videoId: 'JLoMAUX-QPk', title: 'Mega Lightning 2 | Full Horror Sci-Fi Movie', channelName: 'Sci-Fi Central', channelHandle: '@sci-ficentral', startColor: '#5856D6', endColor: '#00C7BE' },
-  { videoId: 'iVip2TmsEDM', title: 'Sons of Steel | Full Sci-Fi Comedy Movie', channelName: 'Sci-Fi Central', channelHandle: '@sci-ficentral', startColor: '#5856D6', endColor: '#00C7BE' },
-  { videoId: 'qtT4uluW0jo', title: 'Road Wars | Full Action Sci-Fi Movie', channelName: 'Sci-Fi Central', channelHandle: '@sci-ficentral', startColor: '#5856D6', endColor: '#00C7BE' },
-  { videoId: 'yDqs0Ox-LGE', title: 'End Game: Technology | Full Sci-Fi Movie', channelName: 'Sci-Fi Central', channelHandle: '@sci-ficentral', startColor: '#5856D6', endColor: '#00C7BE' },
+  { videoId: 'vAahgLZvRpk', title: 'A Soldier Guards A Prisoner on a Toxic Planet | 2012 Battle For Supremacy | Full Sci-Fi Movie', channelName: 'Sci-Fi Central', channelHandle: '@sci-ficentral', startColor: '#5856D6', endColor: '#00C7BE', durationLabel: '1:28:32' },
+  { videoId: '2p4iL9fn8aM', title: 'He Gets Trapped in a Parallel World | Gary, Barry, Larry and Countess of Noral | Full Sci-Fi Movie', channelName: 'Sci-Fi Central', channelHandle: '@sci-ficentral', startColor: '#5856D6', endColor: '#00C7BE', durationLabel: '1:28:38' },
+  { videoId: 'WxDxvV84lSw', title: "He Must Protect His Brother's Family During The Apocalypse | Jack's Apocalypse | Full Sci-Fi Movie", channelName: 'Sci-Fi Central', channelHandle: '@sci-ficentral', startColor: '#5856D6', endColor: '#00C7BE', durationLabel: '1:19:35' },
+  { videoId: 'jQlbho-y67Q', title: 'A Forest Lookout Discovers A Way to Predict The Future | For the Plasma | Full Drama Movie', channelName: 'Sci-Fi Central', channelHandle: '@sci-ficentral', startColor: '#5856D6', endColor: '#00C7BE', durationLabel: '1:33:27' },
+  { videoId: 'J2OPx9rWUb4', title: 'A Stolen Magic Sword Could Unleash a Demon King | Lady Golden Snake | Full Sci-Fi Action Movie', channelName: 'Sci-Fi Central', channelHandle: '@sci-ficentral', startColor: '#5856D6', endColor: '#00C7BE', durationLabel: '1:17:35' },
   // NollywoodTVNOLLY
-  { videoId: 'u01R6F0nsso', title: 'The Other Side of Love | Full Nigerian Movie', channelName: 'NollywoodTVNOLLY', channelHandle: '@tvnolly', startColor: '#FF9500', endColor: '#FF2D55' },
-  { videoId: 'xSdI0360a-M', title: 'The Billionaire Secret Son | Full Nigerian Movie', channelName: 'NollywoodTVNOLLY', channelHandle: '@tvnolly', startColor: '#FF9500', endColor: '#FF2D55' },
-  { videoId: 'Ml2b3XjFlTc', title: 'The Youngest Husband | Full Nigerian Movie', channelName: 'NollywoodTVNOLLY', channelHandle: '@tvnolly', startColor: '#FF9500', endColor: '#FF2D55' },
-  { videoId: 'YhA3EAKc66s', title: 'My Darling Love | Full Nigerian Movie', channelName: 'NollywoodTVNOLLY', channelHandle: '@tvnolly', startColor: '#FF9500', endColor: '#FF2D55' },
+  { videoId: 'GngoECbFlZ8', title: 'My Baby Love | Sam Maurice, Ego Nwosu | Full 2026 Latest New Nigerian Movie', channelName: 'NollywoodTVNOLLY', channelHandle: '@tvnolly', startColor: '#FF9500', endColor: '#FF2D55', durationLabel: '1:39:19' },
+  { videoId: 'zvP_y9X24VI', title: 'The Godly Love | Sonia Uche, Majid Michael | Full 2026 Latest New Nigerian Movie', channelName: 'NollywoodTVNOLLY', channelHandle: '@tvnolly', startColor: '#FF9500', endColor: '#FF2D55', durationLabel: '2:03:14' },
+  { videoId: '6BkplHqZUEE', title: 'Heal My Mind | Sam Maurice, Uche Montana | Full 2026 Latest New Nigerian Movie', channelName: 'NollywoodTVNOLLY', channelHandle: '@tvnolly', startColor: '#FF9500', endColor: '#FF2D55', durationLabel: '2:06:20' },
+  { videoId: 'ennk8oiBhgY', title: "The Billionaire's Daughter | Destiny Etiko, Onyii Alex | Full 2026 Latest New Nigerian Movie", channelName: 'NollywoodTVNOLLY', channelHandle: '@tvnolly', startColor: '#FF9500', endColor: '#FF2D55', durationLabel: '2:02:25' },
+  { videoId: '3RqIZofqHSo', title: 'The Man I Love | Sam Maurice, Chioma Nwaoha | Full 2026 Latest New Nigerian Movie', channelName: 'NollywoodTVNOLLY', channelHandle: '@tvnolly', startColor: '#FF9500', endColor: '#FF2D55', durationLabel: '1:34:30' },
   // Twi Films
-  { videoId: 'V4pi2dg-Cy4', title: 'BONE BEN | The Unholy Prophet - Ghanaian Twi Movie', channelName: 'Twi Films', channelHandle: '@twifilms8295', startColor: '#34C759', endColor: '#FFD60A' },
-  { videoId: 'Qq1Ax2dMSNg', title: 'AYARESABEA BƆNE | The Evil Midwife - Ghanaian Twi Movie', channelName: 'Twi Films', channelHandle: '@twifilms8295', startColor: '#34C759', endColor: '#FFD60A' },
-  { videoId: 'eL_nOIP4JJU', title: 'AHONYADEƐ TUNTUM | Wealth From The Darkness - Twi Movie', channelName: 'Twi Films', channelHandle: '@twifilms8295', startColor: '#34C759', endColor: '#FFD60A' },
-  { videoId: 'LPDRayuT4X4', title: 'NYAME MRE | Why I Killed Our Father - Twi Movie', channelName: 'Twi Films', channelHandle: '@twifilms8295', startColor: '#34C759', endColor: '#FFD60A' },
+  { videoId: 'xeWdDCLje9o', title: 'OBI NTEASIE| Love Beyond D Curse (Lilwin, Fiifi Robertson, Bernard Nyarko) - Ghanaian Kumawood Movie', channelName: 'Twi Films', channelHandle: '@twifilms8295', startColor: '#34C759', endColor: '#FFD60A', durationLabel: '3:10:29' },
+  { videoId: 'ND-BQ5GIPfw', title: 'Y2K| The Presidential Battle (Patricia Bentum, Benedicta Gafah, Akwasi Antwi)- Ghana Kumawood Movies', channelName: 'Twi Films', channelHandle: '@twifilms8295', startColor: '#34C759', endColor: '#FFD60A', durationLabel: '2:41:37' },
+  { videoId: 'hTXLOSAw4Mk', title: 'ME HAW| A Forbidden Romance (Emmanuel Antwi, Ruth Ofosuaa, Rev Daniel Afriyie)- Ghana Kumawood Movie', channelName: 'Twi Films', channelHandle: '@twifilms8295', startColor: '#34C759', endColor: '#FFD60A', durationLabel: '2:39:50' },
+  { videoId: 'sCPUSlYGAzc', title: 'BOHYE| The Call Of Death (Lilwin, Bill Asamoah, Benedicta Garfah)- Ghanaian Kumawood Movie', channelName: 'Twi Films', channelHandle: '@twifilms8295', startColor: '#34C759', endColor: '#FFD60A', durationLabel: '2:19:36' },
+  { videoId: 'Yyoqx4AiMYY', title: 'ASIWA| Loaned In to Early Marriage (Mame Serwaa, Alex Darko, Hanks Hanuku) - Ghanaian Kumawood movie', channelName: 'Twi Films', channelHandle: '@twifilms8295', startColor: '#34C759', endColor: '#FFD60A', durationLabel: '1:24:07' },
   // TRENDING TWI MOVIES
-  { videoId: 'bPrwVxvfPwk', title: 'MASEM YE YA 2 - Kumawood Twi Full Movie', channelName: 'TRENDING TWI MOVIES', channelHandle: '@trendingtwimovies', startColor: '#AF52DE', endColor: '#FF2D55' },
-  { videoId: '3pt3FW1bG0I', title: 'GIRLS KASA 2 - Kumawood Twi Full Movie', channelName: 'TRENDING TWI MOVIES', channelHandle: '@trendingtwimovies', startColor: '#AF52DE', endColor: '#FF2D55' },
-  { videoId: 'awq3yTcimiM', title: 'GIRLS KASA - Kumawood Twi Full Movie', channelName: 'TRENDING TWI MOVIES', channelHandle: '@trendingtwimovies', startColor: '#AF52DE', endColor: '#FF2D55' },
-  { videoId: 'RFojHz8EXuA', title: 'MABUSUA YI - English Subtitled Twi Movie', channelName: 'TRENDING TWI MOVIES', channelHandle: '@trendingtwimovies', startColor: '#AF52DE', endColor: '#FF2D55' },
+  { videoId: 'dXNG16Nuf0c', title: 'AWO YAA -KUMAWOOD GHANA TWI MOVIE', channelName: 'TRENDING TWI MOVIES', channelHandle: '@trendingtwimovies', startColor: '#AF52DE', endColor: '#FF2D55', durationLabel: '1:25:49' },
+  { videoId: '3nwXEVp1tCc', title: 'NIPA SUBAN  - KUMAWOOD GHANA TWI MOVIE', channelName: 'TRENDING TWI MOVIES', channelHandle: '@trendingtwimovies', startColor: '#AF52DE', endColor: '#FF2D55', durationLabel: '2:25:35' },
+  { videoId: 'hwvDNHNsTAY', title: 'UNFORGIVING MR BOOM - AKROBETO - AWUNI -GHANA TWI KUMAWOOD MOVIE', channelName: 'TRENDING TWI MOVIES', channelHandle: '@trendingtwimovies', startColor: '#AF52DE', endColor: '#FF2D55', durationLabel: '1:40:29' },
+  { videoId: 'Td9n2LMoZMM', title: 'EFIE WURA - KUMAWOOD TWI MOVIE - GHANAIAN MOVIES-', channelName: 'TRENDING TWI MOVIES', channelHandle: '@trendingtwimovies', startColor: '#AF52DE', endColor: '#FF2D55', durationLabel: '1:05:20' },
+  { videoId: '4SXR1XaIZ40', title: 'NNOMEE 2  - CLASSIC KUMAWOOD TWI MOVIE - GHANAIAN MOVIES', channelName: 'TRENDING TWI MOVIES', channelHandle: '@trendingtwimovies', startColor: '#AF52DE', endColor: '#FF2D55', durationLabel: '1:23:23' },
 ];
 
-export const MIN_MOVIE_DURATION_SECONDS = 3600;
+export function parseDurationSeconds(label?: string): number {
+  if (!label) return 0;
+  const parts = label.trim().split(':').map((p) => Number(p));
+  if (parts.some((n) => Number.isNaN(n))) return 0;
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  return parts[0] || 0;
+}
+
+export function isValidFullLengthMovie(movie?: MovieItem | null): boolean {
+  if (!movie?.videoId || !movie?.title) return false;
+  if (SEED_RESTRICTED_IDS.has(movie.videoId)) return false;
+  if (isShortOrClip('', movie.title)) return false;
+  return parseDurationSeconds(movie.durationLabel) >= MIN_MOVIE_DURATION_SECONDS;
+}
 
 export function getThumbnailUrl(videoId: string, quality: 'hq' | 'mq' = 'hq'): string {
   return `https://i.ytimg.com/vi/${videoId}/${quality}default.jpg`;
@@ -266,3 +281,113 @@ export function scoreQueryMatch(qLow: string, title: string): number {
   }
   return score;
 }
+
+const RESTRICTED_VIDEOS_KEY = 'ff_restricted_videos_v1';
+const AUTO_SKIP_RESTRICTED_KEY = 'ff_auto_skip_restricted_v1';
+
+export function getRestrictedVideoIds(): Set<string> {
+  const merged = new Set<string>(SEED_RESTRICTED_IDS);
+  try {
+    const raw = localStorage.getItem(RESTRICTED_VIDEOS_KEY);
+    if (!raw) return merged;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      for (const id of parsed) {
+        if (typeof id === 'string' && id.length > 0) merged.add(id);
+      }
+    }
+    return merged;
+  } catch {
+    return merged;
+  }
+}
+
+export function markVideoRestricted(videoId: string): Set<string> {
+  const next = getRestrictedVideoIds();
+  if (!videoId) return next;
+  next.add(videoId);
+  try {
+    const trimmed = Array.from(next).slice(-400);
+    localStorage.setItem(RESTRICTED_VIDEOS_KEY, JSON.stringify(trimmed));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return next;
+}
+
+export function clearRestrictedVideos(): Set<string> {
+  try {
+    localStorage.removeItem(RESTRICTED_VIDEOS_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+  return new Set();
+}
+
+export function getAutoSkipRestricted(): boolean {
+  try {
+    return localStorage.getItem(AUTO_SKIP_RESTRICTED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function setAutoSkipRestricted(enabled: boolean): void {
+  try {
+    localStorage.setItem(AUTO_SKIP_RESTRICTED_KEY, String(enabled));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function extractBaseMovieTitle(title: string): string {
+  const firstSegment = title.split(/[|•]/)[0] || title;
+  return extractCoreSearchQuery(
+    firstSegment
+      .replace(/\(\s*\d{4}\s*\)/g, ' ')
+      .replace(/\b(19|20)\d{2}\b/g, ' ')
+      .replace(/\bpart\s*\d+\b/gi, ' ')
+  );
+}
+
+export function findAlternateMovieCandidates(
+  target: MovieItem,
+  pool: MovieItem[],
+  excludedIds: Set<string>
+): MovieItem[] {
+  const targetCore = extractBaseMovieTitle(target.title);
+  if (!targetCore) return [];
+  const targetTokens = targetCore.split(/\s+/).filter((t) => t.length >= 2);
+  if (targetTokens.length === 0) return [];
+
+  const scored: Array<{ movie: MovieItem; score: number }> = [];
+  const seen = new Set<string>();
+
+  for (const candidate of pool) {
+    if (!candidate?.videoId || candidate.videoId === target.videoId) continue;
+    if (excludedIds.has(candidate.videoId) || seen.has(candidate.videoId)) continue;
+    const candCore = extractBaseMovieTitle(candidate.title);
+    if (!candCore) continue;
+
+    let overlap = 0;
+    const candTokens = candCore.split(/\s+/).filter((t) => t.length >= 2);
+    const candSet = new Set(candTokens);
+    for (const tok of targetTokens) {
+      if (candSet.has(tok) || candCore.includes(tok)) overlap++;
+    }
+
+    const ratio = overlap / Math.max(targetTokens.length, candTokens.length);
+    if (candCore === targetCore || (overlap >= Math.min(2, targetTokens.length) && ratio >= 0.6)) {
+      seen.add(candidate.videoId);
+      const score =
+        (candCore === targetCore ? 500 : 0) +
+        Math.round(ratio * 200) +
+        (candidate.channelHandle !== target.channelHandle ? 20 : 0);
+      scored.push({ movie: candidate, score });
+    }
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored.map((entry) => entry.movie);
+}
+

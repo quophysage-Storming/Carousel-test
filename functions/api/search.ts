@@ -2,11 +2,14 @@ import {
   CHANNELS,
   MIN_MOVIE_DURATION_SECONDS,
   SEED_MOVIES,
+  SEED_RESTRICTED_IDS,
   extractCoreSearchQuery,
   isShortOrClip,
+  isValidFullLengthMovie,
   matchesMovieQuery,
   matchesMovieQueryRelaxed,
   matchesTextTokens,
+  parseDurationSeconds,
   scoreQueryMatch,
   type ChannelDef,
   type MovieItem,
@@ -18,13 +21,33 @@ const YT_CONSENT_COOKIE =
   'CONSENT=YES+cb.20210328-17-p0.en+FX+634; SOCS=CAESHAgBEhJnd3NfMjAyMzA4MTAtMF9SQzIaAmVuIAEaBgiA_LyaBg';
 const CHANNEL_BY_ID = new Map(CHANNELS.map((c) => [c.channelId, c]));
 
-function parseDurationSeconds(label?: string): number {
-  if (!label) return 0;
-  const parts = label.trim().split(':').map((p) => Number(p));
-  if (parts.some((n) => Number.isNaN(n))) return 0;
-  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  return parts[0] || 0;
+async function filterEmbeddableMovies(list: MovieItem[]): Promise<MovieItem[]> {
+  const valid = list.filter((m) => isValidFullLengthMovie(m));
+  if (valid.length === 0) return [];
+  const kept = new Array<MovieItem | null>(valid.length).fill(null);
+  let idx = 0;
+  const workers = Math.min(18, valid.length);
+  await Promise.all(
+    Array.from({ length: workers }, async () => {
+      while (idx < valid.length) {
+        const cur = idx++;
+        const item = valid[cur];
+        if (SEED_RESTRICTED_IDS.has(item.videoId)) continue;
+        try {
+          const r = await fetch(
+            `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${item.videoId}`)}&format=json`,
+            { signal: AbortSignal.timeout(2500) }
+          );
+          if (r.status === 200 || (r.status !== 401 && r.status !== 403 && r.status !== 404)) {
+            kept[cur] = item;
+          }
+        } catch {
+          kept[cur] = item;
+        }
+      }
+    })
+  );
+  return kept.filter((m): m is MovieItem => m !== null);
 }
 
 function parseAccessibilityDurationSeconds(label?: string): number {
@@ -224,5 +247,6 @@ export async function onRequestGet({ request }: { request: Request }): Promise<R
     .sort((a, b) => (b.weight + scoreQueryMatch(qLow, b.item.title)) - (a.weight + scoreQueryMatch(qLow, a.item.title)))
     .map((entry) => entry.item);
 
-  return Response.json({ results: sorted }, { headers: { 'Cache-Control': 'no-store' } });
+  const playableResults = await filterEmbeddableMovies(sorted);
+  return Response.json({ results: playableResults }, { headers: { 'Cache-Control': 'no-store' } });
 }
