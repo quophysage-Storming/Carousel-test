@@ -75,14 +75,37 @@ export function App() {
   useEffect(() => {
     let cancelled = false;
     fetch(`/api/movies?t=${Date.now()}`, { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
+      .then(async (res) => {
+        const ct = res.headers.get('content-type') || '';
+        if (res.ok && ct.includes('application/json')) {
+          return (await res.json()) as { movies?: MovieItem[] };
+        }
+        const catRes = await fetch('/catalog.json', { cache: 'no-store' });
+        if (catRes.ok) {
+          const list = (await catRes.json()) as MovieItem[];
+          if (Array.isArray(list) && list.length > 0) {
+            return { movies: shuffleMoviesList(list).slice(0, 54) };
+          }
+        }
+        return null;
+      })
       .then((data: { movies?: MovieItem[] } | null) => {
         if (!cancelled && data?.movies && data.movies.length > 0) {
           setMovies(data.movies);
         }
       })
-      .catch(() => {
-        // Seed movies already active
+      .catch(async () => {
+        try {
+          const catRes = await fetch('/catalog.json', { cache: 'no-store' });
+          if (catRes.ok) {
+            const list = (await catRes.json()) as MovieItem[];
+            if (!cancelled && Array.isArray(list) && list.length > 0) {
+              setMovies(shuffleMoviesList(list).slice(0, 54));
+            }
+          }
+        } catch {
+          // Seed movies already active
+        }
       });
     return () => {
       cancelled = true;

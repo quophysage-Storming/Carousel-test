@@ -1,7 +1,38 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Film, Search, X } from 'lucide-react';
-import { getThumbnailUrl, matchesMovieQuery, type MovieItem } from '../data/movies';
+import {
+  getThumbnailUrl,
+  matchesMovieQuery,
+  matchesMovieQueryRelaxed,
+  scoreQueryMatch,
+  type MovieItem,
+} from '../data/movies';
 import { M3LoadingIndicator } from './M3LoadingIndicator';
+
+let cachedStaticCatalog: MovieItem[] | null = null;
+let staticCatalogPromise: Promise<MovieItem[]> | null = null;
+
+async function loadFullChannelCatalog(): Promise<MovieItem[]> {
+  if (cachedStaticCatalog) return cachedStaticCatalog;
+  if (!staticCatalogPromise) {
+    staticCatalogPromise = fetch('/catalog.json')
+      .then(async (res) => {
+        const ct = res.headers.get('content-type') || '';
+        if (!res.ok || !ct.includes('application/json')) return [];
+        const data = (await res.json()) as MovieItem[];
+        if (Array.isArray(data) && data.length > 0) {
+          cachedStaticCatalog = data;
+          return data;
+        }
+        return [];
+      })
+      .catch(() => [])
+      .finally(() => {
+        staticCatalogPromise = null;
+      });
+  }
+  return staticCatalogPromise;
+}
 
 interface SearchOverlayProps {
   open: boolean;
@@ -71,6 +102,7 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
 
   useEffect(() => {
     if (open) {
+      void loadFullChannelCatalog();
       const id = window.setTimeout(() => {
         inputRef.current?.focus({ preventScroll: true });
       }, 60);
@@ -118,18 +150,54 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
     abortRef.current = controller;
     inFlightQueryRef.current = trimmed.toLowerCase();
 
-    const localMatches = catalogRef.current.filter((m) => matchesMovieQuery(trimmed, m));
+    const instantPool = cachedStaticCatalog
+      ? [...catalogRef.current, ...cachedStaticCatalog]
+      : catalogRef.current;
+    const instantSeen = new Set<string>();
+    const localMatches: MovieItem[] = [];
+    for (const m of instantPool) {
+      if (m?.videoId && !instantSeen.has(m.videoId) && matchesMovieQuery(trimmed, m)) {
+        instantSeen.add(m.videoId);
+        localMatches.push(m);
+      }
+    }
     setResults(localMatches);
     setSearching(true);
     setHasSearched(true);
     setSearchError(false);
 
-    const fetchWithRetry = async (attempt: number): Promise<MovieItem[]> => {
+    const getMergedFallbackCatalog = async (): Promise<MovieItem[]> => {
+      const staticList = await loadFullChannelCatalog();
+      const strict: MovieItem[] = [];
+      const relaxed: MovieItem[] = [];
+      const seen = new Set<string>();
+      for (const item of [...catalogRef.current, ...staticList]) {
+        if (!item?.videoId || seen.has(item.videoId)) continue;
+        if (matchesMovieQuery(trimmed, item)) {
+          seen.add(item.videoId);
+          strict.push(item);
+        } else if (matchesMovieQueryRelaxed(trimmed, item)) {
+          seen.add(item.videoId);
+          relaxed.push(item);
+        }
+      }
+      const qLow = trimmed.toLowerCase();
+      strict.sort((a, b) => scoreQueryMatch(qLow, b.title) - scoreQueryMatch(qLow, a.title));
+      relaxed.sort((a, b) => scoreQueryMatch(qLow, b.title) - scoreQueryMatch(qLow, a.title));
+      return [...strict, ...relaxed];
+    };
+
+    const fetchWithRetry = async (attempt: number): Promise<MovieItem[] | null> => {
       try {
         const res = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}`, {
           signal: controller.signal,
         });
-        if (!res.ok) throw new Error('Search error');
+        const ct = res.headers.get('content-type') || '';
+        if (res.ok && ct.includes('text/html')) {
+          // Static host fallback (e.g. Cloudflare Pages SPA without edge functions)
+          return null;
+        }
+        if (!res.ok || !ct.includes('application/json')) throw new Error('Search error');
         const data = (await res.json()) as { results?: MovieItem[] };
         return Array.isArray(data.results) ? data.results : [];
       } catch (err) {
@@ -145,15 +213,17 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
     try {
       const remoteList = await fetchWithRetry(0);
       if (requestSeqRef.current !== seq) return;
+      const fallbackPool = await getMergedFallbackCatalog();
+      if (requestSeqRef.current !== seq) return;
       const merged: MovieItem[] = [];
       const seen = new Set<string>();
-      for (const item of remoteList) {
+      for (const item of remoteList || []) {
         if (item?.videoId && !seen.has(item.videoId)) {
           seen.add(item.videoId);
           merged.push(item);
         }
       }
-      for (const item of localMatches) {
+      for (const item of fallbackPool) {
         if (item?.videoId && !seen.has(item.videoId)) {
           seen.add(item.videoId);
           merged.push(item);
@@ -164,8 +234,10 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
       if (requestSeqRef.current !== seq) return;
-      setResults(localMatches);
-      if (localMatches.length === 0) setSearchError(true);
+      const fallbackPool = await getMergedFallbackCatalog();
+      if (requestSeqRef.current !== seq) return;
+      setResults(fallbackPool);
+      setSearchError(false);
     } finally {
       if (requestSeqRef.current === seq) {
         inFlightQueryRef.current = '';
@@ -197,7 +269,17 @@ export function SearchOverlay({ open, catalog, onClose, onSelectMovie }: SearchO
     }
 
     // Immediate instant catalog feedback + loading indicator (prevents any blank gap while typing)
-    const instantMatches = catalogRef.current.filter((m) => matchesMovieQuery(trimmed, m));
+    const instantPool = cachedStaticCatalog
+      ? [...catalogRef.current, ...cachedStaticCatalog]
+      : catalogRef.current;
+    const instantSeen = new Set<string>();
+    const instantMatches: MovieItem[] = [];
+    for (const m of instantPool) {
+      if (m?.videoId && !instantSeen.has(m.videoId) && matchesMovieQuery(trimmed, m)) {
+        instantSeen.add(m.videoId);
+        instantMatches.push(m);
+      }
+    }
     setResults(instantMatches);
     setHasSearched(true);
     setSearchError(false);

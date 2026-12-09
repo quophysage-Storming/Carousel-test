@@ -1,4 +1,5 @@
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import {
   CHANNELS,
@@ -27,8 +28,27 @@ interface FeedCache {
   fetchedAt: number;
 }
 
+function loadInitialCatalog(): MovieItem[] {
+  const byId = new Map<string, MovieItem>();
+  try {
+    const raw = fs.readFileSync(path.resolve('public/catalog.json'), 'utf8');
+    const parsed = JSON.parse(raw) as MovieItem[];
+    if (Array.isArray(parsed)) {
+      for (const m of parsed) {
+        if (m?.videoId && m?.title) byId.set(m.videoId, m);
+      }
+    }
+  } catch {
+    // Ignore missing static catalog
+  }
+  for (const s of SEED_MOVIES) {
+    if (!byId.has(s.videoId)) byId.set(s.videoId, s);
+  }
+  return Array.from(byId.values());
+}
+
 let feedCache: FeedCache = {
-  movies: [...SEED_MOVIES],
+  movies: loadInitialCatalog(),
   fetchedAt: 0,
 };
 

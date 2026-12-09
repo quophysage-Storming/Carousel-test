@@ -24,11 +24,18 @@ interface YTPlayerInstance {
   playVideo: () => void;
   pauseVideo: () => void;
   seekTo: (seconds: number, allowSeekAhead?: boolean) => void;
+  loadVideoById?: (opts: {
+    videoId: string;
+    startSeconds?: number;
+    suggestedQuality?: string;
+  }) => void;
   getCurrentTime: () => number;
   getDuration: () => number;
   getPlayerState: () => number;
   setPlaybackQuality: (q: string) => void;
+  setPlaybackQualityRange?: (minQuality: string, maxQuality: string) => void;
   getPlaybackQuality: () => string;
+  getAvailableQualityLevels?: () => string[];
   loadModule?: (mod: string) => void;
   unloadModule?: (mod: string) => void;
   setOption?: (mod: string, option: string, value: unknown) => void;
@@ -48,6 +55,8 @@ declare global {
           events?: {
             onReady?: (e: { target: YTPlayerInstance }) => void;
             onStateChange?: (e: { data: number; target: YTPlayerInstance }) => void;
+            onPlaybackQualityChange?: (e: { data: string; target: YTPlayerInstance }) => void;
+            onApiChange?: (e: { target: YTPlayerInstance }) => void;
             onError?: (e: { data: number }) => void;
           };
         }
@@ -105,6 +114,58 @@ function sanitizePlayerTitle(title: string, channelName: string, channelHandle: 
   return clean.trim() || 'Now Playing';
 }
 
+function pickEnglishTrack(
+  tracklist: Array<{ languageCode?: string; languageName?: string; kind?: string }>
+): { languageCode: string } | null {
+  if (!Array.isArray(tracklist) || tracklist.length === 0) return null;
+  const exactEn = tracklist.find((t) => t.languageCode?.toLowerCase() === 'en' && t.kind !== 'asr');
+  if (exactEn?.languageCode) return { languageCode: exactEn.languageCode };
+  const anyEn = tracklist.find((t) => t.languageCode?.toLowerCase().startsWith('en'));
+  if (anyEn?.languageCode) return { languageCode: anyEn.languageCode };
+  const firstCode = tracklist[0]?.languageCode;
+  return firstCode ? { languageCode: firstCode } : null;
+}
+
+function applyCaptionsToPlayer(
+  p: YTPlayerInstance | null,
+  enabled: boolean,
+  sizeVal: number
+): boolean {
+  if (!p) return false;
+  try {
+    if (enabled) {
+      p.loadModule?.('captions');
+      p.setOption?.('captions', 'fontSize', sizeVal);
+      const tracklist = p.getOption?.('captions', 'tracklist') as
+        | Array<{ languageCode?: string; languageName?: string; kind?: string }>
+        | undefined;
+      const track = pickEnglishTrack(tracklist || []) || { languageCode: 'en' };
+      p.setOption?.('captions', 'track', track);
+      p.setOption?.('captions', 'reload', true);
+      return Array.isArray(tracklist) && tracklist.length > 0;
+    }
+    p.setOption?.('captions', 'track', {});
+    p.unloadModule?.('captions');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function applyQualityToPlayer(p: YTPlayerInstance | null, qId: string) {
+  if (!p) return;
+  try {
+    if (qId !== 'default') {
+      p.setPlaybackQualityRange?.(qId, qId);
+    } else {
+      p.setPlaybackQualityRange?.('tiny', 'highres');
+    }
+    p.setPlaybackQuality(qId);
+  } catch {
+    // Ignore player quality errors
+  }
+}
+
 let ytApiPromise: Promise<void> | null = null;
 function loadYouTubeApi(): Promise<void> {
   if (window.YT?.Player) return Promise.resolve();
@@ -132,44 +193,67 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayerInstance | null>(null);
   const hideTimerRef = useRef<number | null>(null);
+  const startupShieldTimerRef = useRef<number | null>(null);
   const isScrubbingRef = useRef(false);
   const activeMenuRef = useRef<'none' | 'quality' | 'captions'>('none');
+  const prevMovieIdRef = useRef<string>('');
+  const resumeAtRef = useRef<number>(0);
 
   const [controlsVisible, setControlsVisible] = useState(true);
   const [playerReady, setPlayerReady] = useState(false);
   const [playerState, setPlayerState] = useState<number>(-1);
+  const [startupShield, setStartupShield] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [quality, setQuality] = useState('default');
   const [captionsOn, setCaptionsOn] = useState(false);
   const [captionSize, setCaptionSize] = useState(0);
   const [activeMenu, setActiveMenu] = useState<'none' | 'quality' | 'captions'>('none');
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [nativeFullscreen, setNativeFullscreen] = useState(false);
+  const [pseudoFullscreen, setPseudoFullscreen] = useState(false);
+  const [isLandscape, setIsLandscape] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth > window.innerHeight : false
+  );
   const [embedError, setEmbedError] = useState<string | null>(null);
   const [retrySeed, setRetrySeed] = useState(0);
   const [posterMode, setPosterMode] = useState<'hq' | 'mq' | 'gradient'>('hq');
 
+  const qualityRef = useRef(quality);
+  qualityRef.current = quality;
+  const captionsOnRef = useRef(captionsOn);
+  captionsOnRef.current = captionsOn;
+  const captionSizeRef = useRef(captionSize);
+  captionSizeRef.current = captionSize;
   activeMenuRef.current = activeMenu;
+
+  const isFullscreen = nativeFullscreen || pseudoFullscreen;
 
   const scheduleHide = useCallback(() => {
     if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
     setControlsVisible(true);
     hideTimerRef.current = window.setTimeout(() => {
-      if (activeMenuRef.current === 'none') {
+      if (activeMenuRef.current === 'none' && !isScrubbingRef.current) {
         setControlsVisible(false);
       }
     }, 3500);
   }, []);
 
   const exitFullscreenSafe = useCallback(async () => {
+    setPseudoFullscreen(false);
     try {
       const orient = screen.orientation as unknown as { unlock?: () => void };
       orient?.unlock?.();
+      const doc = document as Document & {
+        webkitFullscreenElement?: Element | null;
+        webkitExitFullscreen?: () => Promise<void> | void;
+      };
       if (document.fullscreenElement) {
         await document.exitFullscreen();
+      } else if (doc.webkitFullscreenElement && doc.webkitExitFullscreen) {
+        await doc.webkitExitFullscreen();
       }
     } catch {
-      // Ignore fullscreen exit failures
+      // Ignore fullscreen exit failures on mobile webviews
     }
   }, []);
 
@@ -188,12 +272,28 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
   useEffect(() => {
     if (!movieId) return;
     let cancelled = false;
+    const isNewMovie = prevMovieIdRef.current !== movieId;
+    prevMovieIdRef.current = movieId;
+
+    if (isNewMovie) {
+      resumeAtRef.current = 0;
+      setCurrentTime(0);
+      setDuration(0);
+      setQuality('default');
+      setCaptionsOn(false);
+      setPseudoFullscreen(false);
+      qualityRef.current = 'default';
+      captionsOnRef.current = false;
+    }
+
+    const startAt = Math.max(0, Math.floor(resumeAtRef.current));
+    const initialQuality = qualityRef.current;
+    const initialCaptions = captionsOnRef.current;
+    const initialCaptionSize = captionSizeRef.current;
+
     setPlayerReady(false);
     setPlayerState(-1);
-    setCurrentTime(0);
-    setDuration(0);
-    setQuality('default');
-    setCaptionsOn(false);
+    setStartupShield(false);
     setActiveMenu('none');
     setControlsVisible(true);
     setEmbedError(null);
@@ -207,23 +307,29 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
         mountEl.className = 'w-full h-full';
         stageRef.current.appendChild(mountEl);
 
+        const playerVars: Record<string, string | number> = {
+          autoplay: 1,
+          controls: 0,
+          disablekb: 1,
+          fs: 0,
+          iv_load_policy: 3,
+          modestbranding: 1,
+          rel: 0,
+          playsinline: 1,
+          cc_load_policy: initialCaptions ? 1 : 0,
+          cc_lang_pref: 'en',
+          hl: 'en',
+          enablejsapi: 1,
+          origin: window.location.origin,
+        };
+        if (startAt > 0) playerVars.start = startAt;
+        if (initialQuality !== 'default') playerVars.vq = initialQuality;
+
         playerRef.current = new window.YT.Player(mountEl, {
           width: '100%',
           height: '100%',
           videoId: movieId,
-          playerVars: {
-            autoplay: 1,
-            controls: 0,
-            disablekb: 1,
-            fs: 0,
-            iv_load_policy: 3,
-            modestbranding: 1,
-            rel: 0,
-            playsinline: 1,
-            cc_load_policy: 0,
-            enablejsapi: 1,
-            origin: window.location.origin,
-          },
+          playerVars,
           events: {
             onReady: (e) => {
               if (cancelled) return;
@@ -239,11 +345,27 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
                 iframe.style.width = '100%';
                 iframe.style.height = '100%';
                 iframe.style.border = '0';
+                iframe.style.pointerEvents = 'none';
+              }
+              if (initialQuality !== 'default') {
+                applyQualityToPlayer(e.target, initialQuality);
+              }
+              if (initialCaptions) {
+                applyCaptionsToPlayer(e.target, true, initialCaptionSize);
               }
               try {
                 e.target.playVideo();
               } catch {
                 // Autoplay blocked by browser; user tap on Play will start playback cleanly
+              }
+            },
+            onApiChange: (e) => {
+              if (cancelled) return;
+              if (captionsOnRef.current) {
+                applyCaptionsToPlayer(e.target, true, captionSizeRef.current);
+              }
+              if (qualityRef.current !== 'default') {
+                applyQualityToPlayer(e.target, qualityRef.current);
               }
             },
             onStateChange: (e) => {
@@ -254,6 +376,19 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
               if (Number.isFinite(d) && d > 0) setDuration(d);
 
               if (e.data === 1) {
+                if (qualityRef.current !== 'default') {
+                  applyQualityToPlayer(e.target, qualityRef.current);
+                }
+                if (captionsOnRef.current) {
+                  applyCaptionsToPlayer(e.target, true, captionSizeRef.current);
+                }
+                setStartupShield(true);
+                if (startupShieldTimerRef.current) {
+                  window.clearTimeout(startupShieldTimerRef.current);
+                }
+                startupShieldTimerRef.current = window.setTimeout(() => {
+                  if (!cancelled) setStartupShield(false);
+                }, 480);
                 scheduleHideRef.current();
               } else {
                 if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
@@ -292,7 +427,10 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
       try {
         const cur = p.getCurrentTime();
         const dur = p.getDuration();
-        if (Number.isFinite(cur)) setCurrentTime(cur);
+        if (Number.isFinite(cur)) {
+          resumeAtRef.current = cur;
+          setCurrentTime(cur);
+        }
         if (Number.isFinite(dur) && dur > 0) setDuration(dur);
       } catch {
         // Player initializing
@@ -304,32 +442,49 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
       window.clearTimeout(readyFallbackTimer);
       window.clearInterval(interval);
       if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+      if (startupShieldTimerRef.current) window.clearTimeout(startupShieldTimerRef.current);
       try {
         playerRef.current?.destroy();
       } catch {
         // Ignore cleanup errors
       }
       playerRef.current = null;
-      void exitFullscreenRef.current();
+      if (isNewMovie) {
+        void exitFullscreenRef.current();
+      }
     };
   }, [movieId, retrySeed]);
 
   useEffect(() => {
-    const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+    const syncViewport = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      setNativeFullscreen(Boolean(document.fullscreenElement || doc.webkitFullscreenElement));
+      setIsLandscape(window.innerWidth > window.innerHeight);
     };
-    document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
+    syncViewport();
+    document.addEventListener('fullscreenchange', syncViewport);
+    document.addEventListener('webkitfullscreenchange', syncViewport);
+    window.addEventListener('resize', syncViewport);
+    window.addEventListener('orientationchange', syncViewport);
+    window.visualViewport?.addEventListener('resize', syncViewport);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncViewport);
+      document.removeEventListener('webkitfullscreenchange', syncViewport);
+      window.removeEventListener('resize', syncViewport);
+      window.removeEventListener('orientationchange', syncViewport);
+      window.visualViewport?.removeEventListener('resize', syncViewport);
+    };
   }, []);
 
   const isPlaying = playerState === 1;
   const isBuffering = !embedError && (playerState === 3 || !playerReady);
-  const hideYouTubeOverlay = Boolean(embedError) || playerState !== 1;
+  const hideYouTubeOverlay = Boolean(embedError) || playerState !== 1 || startupShield;
 
   const togglePlay = useCallback(() => {
     const p = playerRef.current;
     if (!p || embedError) return;
-    if (playerState === 1) {
+    const state = p.getPlayerState?.() ?? playerState;
+    if (state === 1) {
       p.pauseVideo();
       setControlsVisible(true);
     } else {
@@ -345,6 +500,7 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
       const cur = p.getCurrentTime() || currentTime || 0;
       const maxD = duration > 0 ? duration : 99999;
       const target = Math.max(0, Math.min(maxD, cur + delta));
+      resumeAtRef.current = target;
       p.seekTo(target, true);
       setCurrentTime(target);
       scheduleHide();
@@ -353,21 +509,42 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
   );
 
   const toggleRotateFullscreen = useCallback(async () => {
-    const el = containerRef.current;
+    const el = containerRef.current as
+      | (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | void })
+      | null;
     if (!el) return;
+
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    const currentlyNativeFs = Boolean(document.fullscreenElement || doc.webkitFullscreenElement);
+
+    if (currentlyNativeFs || pseudoFullscreen) {
+      await exitFullscreenSafe();
+      scheduleHide();
+      return;
+    }
+
+    let enteredNative = false;
     try {
-      if (!document.fullscreenElement) {
+      if (el.requestFullscreen) {
         await el.requestFullscreen();
+        enteredNative = true;
+      } else if (el.webkitRequestFullscreen) {
+        await el.webkitRequestFullscreen();
+        enteredNative = true;
+      }
+      if (enteredNative) {
         const orient = screen.orientation as unknown as { lock?: (mode: string) => Promise<void> };
         await orient?.lock?.('landscape').catch(() => undefined);
-      } else {
-        await exitFullscreenSafe();
       }
     } catch {
-      // Orientation lock or fullscreen not permitted on some mobile webviews
+      enteredNative = false;
+    }
+
+    if (!enteredNative) {
+      setPseudoFullscreen(true);
     }
     scheduleHide();
-  }, [exitFullscreenSafe, scheduleHide]);
+  }, [exitFullscreenSafe, pseudoFullscreen, scheduleHide]);
 
   useEffect(() => {
     if (!movie) return;
@@ -375,6 +552,8 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
       if (e.key === 'Escape') {
         if (activeMenu !== 'none') {
           setActiveMenu('none');
+        } else if (pseudoFullscreen && !nativeFullscreen) {
+          setPseudoFullscreen(false);
         } else {
           handleClose();
         }
@@ -394,7 +573,16 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [movie, activeMenu, handleClose, togglePlay, seekBy, toggleRotateFullscreen]);
+  }, [
+    movie,
+    activeMenu,
+    pseudoFullscreen,
+    nativeFullscreen,
+    handleClose,
+    togglePlay,
+    seekBy,
+    toggleRotateFullscreen,
+  ]);
 
   const displayTitle = useMemo(
     () => (movie ? sanitizePlayerTitle(movie.title, movie.channelName, movie.channelHandle) : ''),
@@ -406,16 +594,53 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
   const progressPct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
   const overlayShown = controlsVisible || activeMenu !== 'none' || !isPlaying || Boolean(embedError);
 
+  // Rotate container in pseudo-fullscreen on portrait phones (e.g. iPhone Safari/Chrome where requestFullscreen fails)
+  const rotatedPseudoLandscape = pseudoFullscreen && !nativeFullscreen && !isLandscape;
+  // Cover full viewport without side black bars whenever landscape or fullscreen is active
+  const fullBleedLandscape = isLandscape || isFullscreen;
+
+  const effWidth = rotatedPseudoLandscape ? '100dvh' : '100vw';
+  const effHeight = rotatedPseudoLandscape ? '100vw' : '100dvh';
+  const stageBoxStyle = fullBleedLandscape
+    ? {
+        width: `max(${effWidth}, calc(${effHeight} * 16 / 9))`,
+        height: `max(${effHeight}, calc(${effWidth} * 9 / 16))`,
+      }
+    : {
+        width: 'min(100vw, calc(100dvh * 16 / 9))',
+        aspectRatio: '16 / 9',
+      };
+
   const applyQuality = (qId: string) => {
     setQuality(qId);
+    qualityRef.current = qId;
     const p = playerRef.current;
     if (p) {
+      let cur = currentTime;
       try {
-        const cur = p.getCurrentTime();
-        p.setPlaybackQuality(qId);
-        if (Number.isFinite(cur) && cur > 0) p.seekTo(cur, true);
+        const liveCur = p.getCurrentTime();
+        if (Number.isFinite(liveCur) && liveCur > 0) cur = liveCur;
       } catch {
-        // Ignore
+        // Use React currentTime fallback
+      }
+      resumeAtRef.current = cur;
+      applyQualityToPlayer(p, qId);
+      if (qId !== 'default' && p.loadVideoById) {
+        try {
+          p.loadVideoById({
+            videoId: movie.videoId,
+            startSeconds: cur,
+            suggestedQuality: qId,
+          });
+        } catch {
+          if (Number.isFinite(cur) && cur > 0) p.seekTo(cur, true);
+        }
+      } else if (Number.isFinite(cur) && cur > 0) {
+        try {
+          p.seekTo(cur, true);
+        } catch {
+          // Ignore seek errors
+        }
       }
     }
     setActiveMenu('none');
@@ -425,31 +650,32 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
   const applyCaptions = (enabled: boolean, sizeVal = captionSize) => {
     setCaptionsOn(enabled);
     setCaptionSize(sizeVal);
+    captionsOnRef.current = enabled;
+    captionSizeRef.current = sizeVal;
     const p = playerRef.current;
     if (p) {
-      try {
-        if (enabled) {
-          p.loadModule?.('captions');
-          p.setOption?.('captions', 'fontSize', sizeVal);
-          const tracklist = p.getOption?.('captions', 'tracklist') as
-            | Array<{ languageCode?: string }>
-            | undefined;
-          if (Array.isArray(tracklist) && tracklist.length > 0 && tracklist[0]?.languageCode) {
-            p.setOption?.('captions', 'track', { languageCode: tracklist[0].languageCode });
-          }
-        } else {
-          p.unloadModule?.('captions');
+      const ok = applyCaptionsToPlayer(p, enabled, sizeVal);
+      if (enabled && !ok) {
+        try {
+          const cur = p.getCurrentTime();
+          if (Number.isFinite(cur) && cur >= 0) resumeAtRef.current = cur;
+        } catch {
+          // Keep current resumeAtRef
         }
-      } catch {
-        // Ignore
+        setRetrySeed((n) => n + 1);
       }
     }
     scheduleHide();
   };
 
-  const handleStageTap = () => {
+  const handleStageTap = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('[data-player-control], button, input')) {
+      return;
+    }
     if (activeMenu !== 'none') {
       setActiveMenu('none');
+      scheduleHide();
       return;
     }
     if (!isPlaying) {
@@ -464,12 +690,42 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
     }
   };
 
+  const stopStageBubble = {
+    onTouchStart: (e: React.TouchEvent) => e.stopPropagation(),
+    onPointerDown: (e: React.PointerEvent) => e.stopPropagation(),
+    onClick: (e: React.MouseEvent) => e.stopPropagation(),
+  };
+
+  const commitSeek = (val: number) => {
+    resumeAtRef.current = val;
+    setCurrentTime(val);
+    playerRef.current?.seekTo(val, true);
+    scheduleHide();
+  };
+
   return (
     <div
       ref={containerRef}
-      className="fixed inset-0 z-50 bg-black text-white select-none overflow-hidden flex items-center justify-center"
+      className="fixed z-50 bg-black text-white select-none overflow-hidden flex items-center justify-center touch-manipulation"
+      style={
+        rotatedPseudoLandscape
+          ? {
+              width: '100dvh',
+              height: '100vw',
+              top: '50%',
+              left: '50%',
+              transform: 'translate(-50%, -50%) rotate(90deg)',
+              WebkitTapHighlightColor: 'transparent',
+            }
+          : {
+              inset: 0,
+              WebkitTapHighlightColor: 'transparent',
+            }
+      }
       onPointerMove={(e) => {
-        if (e.pointerType === 'mouse' && controlsVisible && isPlaying) {
+        const finePointer =
+          typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches;
+        if (finePointer && e.pointerType === 'mouse' && controlsVisible && isPlaying) {
           scheduleHide();
         }
       }}
@@ -478,18 +734,12 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
       aria-modal="true"
       aria-label={`Playing ${displayTitle}`}
     >
-      {/* Clean 16:9 Cinema Stage with YouTube chrome cropped outside view & pointer-blocked */}
-      <div className="relative w-full h-full flex items-center justify-center pointer-events-none">
-        <div
-          className="relative overflow-hidden bg-black"
-          style={{
-            width: 'min(100vw, calc(100dvh * 16 / 9))',
-            aspectRatio: '16 / 9',
-          }}
-        >
+      {/* Full-bleed Cinema Stage in landscape & clean 16:9 in portrait with YouTube chrome cropped outside */}
+      <div className="relative w-full h-full flex items-center justify-center pointer-events-none overflow-hidden">
+        <div className="relative overflow-hidden bg-black shrink-0" style={stageBoxStyle}>
           <div
             ref={stageRef}
-            className="absolute inset-x-0 -top-[68px] h-[calc(100%+136px)] [&>iframe]:w-full [&>iframe]:h-full [&>iframe]:border-0"
+            className="absolute inset-x-0 -top-[68px] h-[calc(100%+136px)] pointer-events-none [&>iframe]:w-full [&>iframe]:h-full [&>iframe]:border-0 [&>iframe]:pointer-events-none"
           />
         </div>
       </div>
@@ -505,7 +755,9 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
             alt=""
             referrerPolicy="no-referrer"
             onError={() => setPosterMode((prev) => (prev === 'hq' ? 'mq' : 'gradient'))}
-            className="w-full h-full object-contain opacity-35 blur-[2px]"
+            className={`w-full h-full opacity-35 blur-[2px] ${
+              fullBleedLandscape ? 'object-cover' : 'object-contain'
+            }`}
           />
         ) : (
           <div
@@ -519,8 +771,9 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
       {/* Error Recovery Overlay */}
       {embedError && (
         <div
+          data-player-control
           className="absolute inset-0 z-30 flex flex-col items-center justify-center px-6 text-center bg-black/85"
-          onClick={(e) => e.stopPropagation()}
+          {...stopStageBubble}
         >
           <div
             className="h-14 w-14 rounded-full flex items-center justify-center mb-4"
@@ -534,17 +787,19 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
             <button
               type="button"
               onClick={handleClose}
-              className="px-5 py-2.5 rounded-full text-sm font-semibold bg-white/15 hover:bg-white/25 transition-colors cursor-pointer"
+              className="min-h-[44px] px-5 py-2.5 rounded-full text-sm font-semibold bg-white/15 active:scale-95 transition-all cursor-pointer touch-manipulation select-none"
+              style={{ WebkitTapHighlightColor: 'transparent' }}
             >
               Back to Movies
             </button>
             <button
               type="button"
               onClick={() => setRetrySeed((n) => n + 1)}
-              className="px-5 py-2.5 rounded-full text-sm font-semibold flex items-center gap-2 transition-colors cursor-pointer"
+              className="min-h-[44px] px-5 py-2.5 rounded-full text-sm font-semibold flex items-center gap-2 active:scale-95 transition-all cursor-pointer touch-manipulation select-none"
               style={{
                 backgroundColor: 'var(--ff-primary-container)',
                 color: 'var(--ff-on-primary-container)',
+                WebkitTapHighlightColor: 'transparent',
               }}
             >
               <RefreshCw className="w-4 h-4" />
@@ -570,15 +825,20 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
       >
         {/* Top Bar (No Channel Name Shown) */}
         <div
+          data-player-control
           className="flex items-center gap-2 sm:gap-3 px-1 sm:px-3"
-          onClick={(e) => e.stopPropagation()}
+          {...stopStageBubble}
         >
           <button
             type="button"
             onClick={handleClose}
             aria-label="Back to movies"
-            className="h-11 w-11 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            style={{ backgroundColor: 'rgba(255,255,255,0.16)', color: '#ffffff' }}
+            className="h-11 w-11 rounded-full flex items-center justify-center transition-transform active:scale-95 cursor-pointer shrink-0 touch-manipulation select-none"
+            style={{
+              backgroundColor: 'rgba(255,255,255,0.16)',
+              color: '#ffffff',
+              WebkitTapHighlightColor: 'transparent',
+            }}
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
@@ -591,12 +851,18 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setActiveMenu((m) => (m === 'captions' ? 'none' : 'captions'))}
+                onClick={() => {
+                  setActiveMenu((m) => (m === 'captions' ? 'none' : 'captions'));
+                  scheduleHide();
+                }}
                 aria-label="Captions settings"
-                className="h-10 px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                className="h-11 px-3.5 rounded-full flex items-center gap-1.5 text-xs font-semibold transition-transform active:scale-95 cursor-pointer shrink-0 touch-manipulation select-none"
                 style={{
-                  backgroundColor: captionsOn ? 'var(--ff-primary-container)' : 'rgba(255,255,255,0.16)',
+                  backgroundColor: captionsOn
+                    ? 'var(--ff-primary-container)'
+                    : 'rgba(255,255,255,0.16)',
                   color: captionsOn ? 'var(--ff-on-primary-container)' : '#ffffff',
+                  WebkitTapHighlightColor: 'transparent',
                 }}
               >
                 <Subtitles className="w-4 h-4" />
@@ -605,10 +871,17 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
 
               <button
                 type="button"
-                onClick={() => setActiveMenu((m) => (m === 'quality' ? 'none' : 'quality'))}
+                onClick={() => {
+                  setActiveMenu((m) => (m === 'quality' ? 'none' : 'quality'));
+                  scheduleHide();
+                }}
                 aria-label="Video quality settings"
-                className="h-10 px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0"
-                style={{ backgroundColor: 'rgba(255,255,255,0.16)', color: '#ffffff' }}
+                className="h-11 px-3.5 rounded-full flex items-center gap-1.5 text-xs font-semibold transition-transform active:scale-95 cursor-pointer shrink-0 touch-manipulation select-none"
+                style={{
+                  backgroundColor: 'rgba(255,255,255,0.16)',
+                  color: '#ffffff',
+                  WebkitTapHighlightColor: 'transparent',
+                }}
               >
                 <Settings className="w-4 h-4" />
                 <span>{QUALITY_OPTIONS.find((q) => q.id === quality)?.label || 'Auto'}</span>
@@ -620,15 +893,20 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
         {/* Center Transport Controls */}
         {!embedError ? (
           <div
+            data-player-control
             className="flex items-center justify-center gap-6 sm:gap-12 my-auto"
-            onClick={(e) => e.stopPropagation()}
+            {...stopStageBubble}
           >
             <button
               type="button"
               onClick={() => seekBy(-10)}
               aria-label="Rewind 10 seconds"
-              className="h-12 w-12 sm:h-14 sm:w-14 rounded-full flex flex-col items-center justify-center transition-transform active:scale-95 cursor-pointer"
-              style={{ backgroundColor: 'rgba(255,255,255,0.18)', color: '#ffffff' }}
+              className="h-12 w-12 sm:h-14 sm:w-14 rounded-full flex flex-col items-center justify-center transition-transform active:scale-95 cursor-pointer touch-manipulation select-none"
+              style={{
+                backgroundColor: 'rgba(255,255,255,0.18)',
+                color: '#ffffff',
+                WebkitTapHighlightColor: 'transparent',
+              }}
             >
               <RotateCcw className="w-5 h-5 sm:w-6 sm:h-6" />
               <span className="text-[9px] font-bold leading-none mt-0.5">10</span>
@@ -638,10 +916,11 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
               type="button"
               onClick={togglePlay}
               aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="h-16 w-16 sm:h-[72px] sm:w-[72px] rounded-full flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer shadow-lg"
+              className="h-16 w-16 sm:h-[72px] sm:w-[72px] rounded-full flex items-center justify-center transition-transform active:scale-95 cursor-pointer shadow-lg touch-manipulation select-none"
               style={{
                 backgroundColor: 'var(--ff-primary-container)',
                 color: 'var(--ff-on-primary-container)',
+                WebkitTapHighlightColor: 'transparent',
               }}
             >
               {isBuffering ? (
@@ -663,8 +942,12 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
               type="button"
               onClick={() => seekBy(10)}
               aria-label="Forward 10 seconds"
-              className="h-12 w-12 sm:h-14 sm:w-14 rounded-full flex flex-col items-center justify-center transition-transform active:scale-95 cursor-pointer"
-              style={{ backgroundColor: 'rgba(255,255,255,0.18)', color: '#ffffff' }}
+              className="h-12 w-12 sm:h-14 sm:w-14 rounded-full flex flex-col items-center justify-center transition-transform active:scale-95 cursor-pointer touch-manipulation select-none"
+              style={{
+                backgroundColor: 'rgba(255,255,255,0.18)',
+                color: '#ffffff',
+                WebkitTapHighlightColor: 'transparent',
+              }}
             >
               <RotateCw className="w-5 h-5 sm:w-6 sm:h-6" />
               <span className="text-[9px] font-bold leading-none mt-0.5">10</span>
@@ -676,14 +959,15 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
 
         {/* Bottom Scrubber & Single Rotate / Fullscreen Button */}
         <div
+          data-player-control
           className="px-2 sm:px-4 flex items-center gap-2.5 sm:gap-3"
-          onClick={(e) => e.stopPropagation()}
+          {...stopStageBubble}
         >
           <span className="text-xs font-semibold tabular-nums min-w-[42px] text-right text-white">
             {formatTime(currentTime)}
           </span>
 
-          <div className="relative flex-1 flex items-center h-8">
+          <div className="relative flex-1 flex items-center h-11">
             <div className="w-full h-1.5 rounded-full bg-white/25 overflow-hidden pointer-events-none">
               <div
                 className="h-full rounded-full"
@@ -699,20 +983,36 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
               max={Math.max(1, duration)}
               value={Math.min(currentTime, Math.max(1, duration))}
               disabled={Boolean(embedError)}
-              onPointerDown={() => {
+              onTouchStart={(e) => {
+                e.stopPropagation();
                 isScrubbingRef.current = true;
               }}
-              onPointerUp={() => {
+              onTouchEnd={(e) => {
+                e.stopPropagation();
                 isScrubbingRef.current = false;
+              }}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                isScrubbingRef.current = true;
+              }}
+              onPointerUp={(e) => {
+                e.stopPropagation();
+                isScrubbingRef.current = false;
+              }}
+              onPointerCancel={() => {
+                isScrubbingRef.current = false;
+              }}
+              onInput={(e) => {
+                const val = Number((e.target as HTMLInputElement).value);
+                commitSeek(val);
               }}
               onChange={(e) => {
                 const val = Number(e.target.value);
-                setCurrentTime(val);
-                playerRef.current?.seekTo(val, true);
-                scheduleHide();
+                commitSeek(val);
               }}
               aria-label="Seek timeline"
               className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-default"
+              style={{ touchAction: 'none', WebkitTapHighlightColor: 'transparent' }}
             />
           </div>
 
@@ -722,10 +1022,14 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
 
           <button
             type="button"
-            onClick={toggleRotateFullscreen}
+            onClick={() => void toggleRotateFullscreen()}
             aria-label={isFullscreen ? 'Exit fullscreen' : 'Rotate and fullscreen'}
-            className="h-10 w-10 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            style={{ backgroundColor: 'rgba(255,255,255,0.16)', color: '#ffffff' }}
+            className="h-11 w-11 rounded-full flex items-center justify-center transition-transform active:scale-95 cursor-pointer shrink-0 touch-manipulation select-none"
+            style={{
+              backgroundColor: 'rgba(255,255,255,0.16)',
+              color: '#ffffff',
+              WebkitTapHighlightColor: 'transparent',
+            }}
           >
             {isFullscreen ? <Minimize2 className="w-5 h-5" /> : <Maximize2 className="w-5 h-5" />}
           </button>
@@ -735,9 +1039,10 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
       {/* Quality Selector Modal */}
       {activeMenu === 'quality' && (
         <div
+          data-player-control
           className="absolute top-16 right-3 sm:right-5 z-40 w-52 max-h-[70dvh] overflow-y-auto rounded-2xl p-2 shadow-2xl border border-white/15"
           style={{ backgroundColor: 'rgba(18, 20, 28, 0.96)' }}
-          onClick={(e) => e.stopPropagation()}
+          {...stopStageBubble}
         >
           <p className="px-3 py-1.5 text-xs font-semibold text-white/60">Video Quality</p>
           {QUALITY_OPTIONS.map((opt) => (
@@ -745,9 +1050,10 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
               key={opt.id}
               type="button"
               onClick={() => applyQuality(opt.id)}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium hover:bg-white/10 cursor-pointer"
+              className="w-full min-h-[42px] flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium active:bg-white/15 cursor-pointer touch-manipulation select-none"
               style={{
                 color: quality === opt.id ? 'var(--ff-primary-container)' : '#ffffff',
+                WebkitTapHighlightColor: 'transparent',
               }}
             >
               <span>{opt.label}</span>
@@ -760,19 +1066,23 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
       {/* Captions Selector Modal */}
       {activeMenu === 'captions' && (
         <div
+          data-player-control
           className="absolute top-16 right-3 sm:right-5 z-40 w-60 max-h-[70dvh] overflow-y-auto rounded-2xl p-3 shadow-2xl border border-white/15"
           style={{ backgroundColor: 'rgba(18, 20, 28, 0.96)' }}
-          onClick={(e) => e.stopPropagation()}
+          {...stopStageBubble}
         >
-          <p className="px-1 pb-2 text-xs font-semibold text-white/60">Captions (CC)</p>
+          <p className="px-1 pb-2 text-xs font-semibold text-white/60">English Captions (CC)</p>
           <div className="grid grid-cols-2 gap-1.5 mb-3">
             <button
               type="button"
               onClick={() => applyCaptions(false)}
-              className="py-2 rounded-xl text-xs font-semibold cursor-pointer"
+              className="min-h-[40px] py-2 rounded-xl text-xs font-semibold active:scale-95 cursor-pointer touch-manipulation select-none"
               style={{
-                backgroundColor: !captionsOn ? 'var(--ff-primary-container)' : 'rgba(255,255,255,0.1)',
+                backgroundColor: !captionsOn
+                  ? 'var(--ff-primary-container)'
+                  : 'rgba(255,255,255,0.1)',
                 color: !captionsOn ? 'var(--ff-on-primary-container)' : '#ffffff',
+                WebkitTapHighlightColor: 'transparent',
               }}
             >
               Off
@@ -780,13 +1090,16 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
             <button
               type="button"
               onClick={() => applyCaptions(true)}
-              className="py-2 rounded-xl text-xs font-semibold cursor-pointer"
+              className="min-h-[40px] py-2 rounded-xl text-xs font-semibold active:scale-95 cursor-pointer touch-manipulation select-none"
               style={{
-                backgroundColor: captionsOn ? 'var(--ff-primary-container)' : 'rgba(255,255,255,0.1)',
+                backgroundColor: captionsOn
+                  ? 'var(--ff-primary-container)'
+                  : 'rgba(255,255,255,0.1)',
                 color: captionsOn ? 'var(--ff-on-primary-container)' : '#ffffff',
+                WebkitTapHighlightColor: 'transparent',
               }}
             >
-              On
+              On (English)
             </button>
           </div>
 
@@ -797,9 +1110,11 @@ export function CinemaPlayer({ movie, onClose }: CinemaPlayerProps) {
                 key={sz.id}
                 type="button"
                 onClick={() => applyCaptions(true, sz.id)}
-                className="w-full flex items-center justify-between px-3 py-1.5 rounded-xl text-xs font-medium hover:bg-white/10 cursor-pointer"
+                className="w-full min-h-[38px] flex items-center justify-between px-3 py-1.5 rounded-xl text-xs font-medium active:bg-white/15 cursor-pointer touch-manipulation select-none"
                 style={{
-                  color: captionsOn && captionSize === sz.id ? 'var(--ff-primary-container)' : '#ffffff',
+                  color:
+                    captionsOn && captionSize === sz.id ? 'var(--ff-primary-container)' : '#ffffff',
+                  WebkitTapHighlightColor: 'transparent',
                 }}
               >
                 <span>{sz.label}</span>
